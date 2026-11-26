@@ -1,7 +1,7 @@
 // WALKASSIST - output test: every LED colour and buzzer pattern.
 //
 // Wiring (see docs/circuit.svg):
-//   Buzzer driver: D4 -> 1 kOhm -> 2N4401 base, buzzer + -> 3V3, buzzer - -> collector,
+//   Buzzer driver: D4 -> 1 kOhm -> S8050 (NPN) base, buzzer + -> 3V3, buzzer - -> collector,
 //                  emitter -> GND.
 //   RGB LED: D5 red, D6 green, D9 blue (220 Ohm each), common leg -> GND.
 //   Common-anode LED? Set COMMON_ANODE to true.

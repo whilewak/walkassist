@@ -1,7 +1,7 @@
 // WALKASSIST - non-blocking output patterns for the status LED and the buzzer.
 //
 // Wiring (see docs/circuit.svg):
-//   Buzzer: D4 -> 1 kOhm -> 2N4401 base; buzzer between 3V3 and collector;
+//   Buzzer: D4 -> 1 kOhm -> S8050 (NPN) base; buzzer between 3V3 and collector;
 //           emitter -> GND. Active buzzer: on/off only, so sounds differ by timing.
 //   RGB LED: D5 (red), D6 (green), D9 (blue), each through 220 Ohm;
 //           common cathode -> GND (pass commonAnode = true if yours is common anode).

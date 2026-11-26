@@ -70,7 +70,7 @@ Pulse sensor, TMP36 temperature sensor, APDS-9960, sound impact sensor, ADXL335,
 | Part | Purpose |
 |---|---|
 | Resistors: **1 × 10 kΩ**, **1 × 1 kΩ**, **3 × 220 Ω** | FSR divider (on the breadboard), buzzer transistor base, LED colours |
-| 1 × **2N4401** NPN transistor | Buzzer driver |
+| 1 × **S8050** NPN transistor (have it; a 2N4401 / 2N2222 also works, but **not the S8550**, which is PNP) | Buzzer driver |
 | RGB LED (check common cathode vs. anode) | Status light |
 | Female-female jumper wires | FSR legs (don't solder them), off-board assemblies |
 | 4-conductor wire (~1.5 m) | Tip IMU cable down the shaft, one continuous run |
@@ -117,7 +117,7 @@ Pulse sensor, TMP36 temperature sensor, APDS-9960, sound impact sensor, ADXL335,
 
 ### 1.5 Outputs
 The breadboard has no spare rows for these, so each is a small soldered assembly with wires that plug in next to its pin (dashed boxes in `docs/circuit.svg`).
-- [ ] **Active buzzer driver:** 2N4401 (flat side facing you: E-B-C). 1 kΩ on the base → wire to **D4**; buzzer − on the collector, buzzer + → **3V3**; emitter → **GND** (right). On/off only; vary the **beep timing** to tell sounds apart (soft ticks = rhythm cue, short chirps = locator, fast continuous = alarm).
+- [ ] **Active buzzer driver:** S8050 NPN (flat side facing you: usually E-B-C; confirm with a multimeter's diode test, base = the leg that reads ~0.6 V to both others with the red probe on it). 1 kΩ on the base → wire to **D4**; buzzer − on the collector, buzzer + → **3V3**; emitter → **GND** (right). On/off only; vary the **beep timing** to tell sounds apart (soft ticks = rhythm cue, short chirps = locator, fast continuous = alarm).
 - [ ] **RGB LED:** 220 Ω soldered on each colour leg → **D5** (red), **D6** (green), **D9** (blue); common (longest) leg → **GND** (right). Pushed into the top-left hole of the box.
 - [x] Pattern library `cane_output.h`: every sound and light from Phase 7, non-blocking, background + one-shot layers. Timing checked in simulation (13 checks).
 - [x] `output_test` sketch: each pattern by key, or `d` for a demo of every situation.

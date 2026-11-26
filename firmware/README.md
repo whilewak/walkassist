@@ -22,7 +22,7 @@ Full schematic: [`docs/circuit.svg`](../docs/circuit.svg). Everything runs at 3.
 | 3V3, GND | All modules' power | Never 9 V here |
 | A4 (SDA), A5 (SCL) | MPU-6050 tip IMU | Onboard LSM6DS3 shares this bus (0x6A) |
 | A0 | Round FSR grip sensor | 3V3 → FSR → row 16 → jumper → A0; 10 kΩ from row 16 to GND |
-| D4 | 1 kΩ → 2N4401 base → active buzzer | Buzzer + leg to 3V3, − leg to collector; emitter to GND |
+| D4 | 1 kΩ → S8050 base → active buzzer | Buzzer + leg to 3V3, − leg to collector; emitter to GND |
 | D5 / D6 / D9 (PWM) | 220 Ω → RGB LED red / green / blue | Common cathode to GND |
 | VIN | 9 V battery + | Battery − to GND |
 
@@ -76,7 +76,7 @@ Upload `touch_test` and open the Serial Monitor:
 
 ## Outputs: LED and buzzer patterns (`cane_output.h`)
 
-Wiring: buzzer driver on **D4** (1 kΩ → 2N4401, buzzer + to 3V3), RGB LED on
+Wiring: buzzer driver on **D4** (1 kΩ → S8050 NPN, buzzer + to 3V3), RGB LED on
 **D5 / D6 / D9** through 220 Ω, common leg to GND (see `docs/circuit.svg`).
 
 Each output has a **background** pattern that loops until changed and a

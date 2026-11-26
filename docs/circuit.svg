@@ -313,7 +313,8 @@
 <line x1="988" y1="574" x2="1012" y2="560" stroke="#1f2937" stroke-width="2"/>
 <line x1="988" y1="586" x2="1012" y2="600" stroke="#1f2937" stroke-width="2"/>
 <polygon points="1012,600 1003,598 1007,591" fill="#1f2937"/>
-<text x="878" y="628" font-size="11" text-anchor="start" font-weight="normal" fill="#475569">2N4401, flat side facing you: legs E-B-C</text>
+<text x="1000" y="550" font-size="12" text-anchor="middle" font-weight="bold" fill="#1f2937">S8050</text>
+<text x="878" y="628" font-size="11" text-anchor="start" font-weight="normal" fill="#475569">S8050 (NPN), flat side facing you: legs E-B-C</text>
 <polyline points="806,438 868,438 868,580 988,580" fill="none" stroke="#7c3aed" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <rect x="880" y="573" width="60" height="14" rx="3" fill="#f5e6c8" stroke="#7c3aed" stroke-width="2"/>
 <circle cx="806" cy="438" r="5.5" fill="#7c3aed" stroke="#ffffff" stroke-width="1.5"/>
