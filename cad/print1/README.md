@@ -56,7 +56,7 @@ Open it in OpenSCAD to re-export the same STLs. The current model is `../clamp_b
 | Length | 85.8 mm | 95.8 mm (+10 mm room above the board, `extra_top`) |
 | Depth | 37.5 mm (20 mm inside) | 40.5 mm (23 mm inside, `min_inner_d`) |
 | Divider height | 10.5 mm | 7 mm (`divider_h`) |
-| USB opening | yes | removed (slide the lid off to plug in) |
+| USB opening | 13 × 9 mm, too low for the Nano's plug | 12 × 7 mm, raised toward the lid (centre 14 mm above the floor, 10.5–17.5 mm) |
 
 The cradle, zip-tie slots and lid grooves are the same, so the fit and slide tests
 from print 1 still apply.

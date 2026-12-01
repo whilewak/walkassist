@@ -52,9 +52,11 @@ pcb_l = 50;            // length (along the shaft): board cut down to 50 mm
 pcb_t = 1.6;
 board_gap = 3;         // foam tape under the board (keeps solder joints off the floor)
 parts_h = 10;          // tallest part above the board (Nano soldered on its pins)  ESTIMATE
-extra_top = 10;        // extra room above the board, at the top end, for wires (mm)
-usb_from_floor = 14;   // USB opening centre, height above the inside floor (Nano on the
-                       // mini breadboard: measure from the floor to the middle of the port)
+extra_top = 0.2;       // extra room above the board, at the top end, for wires (mm)
+                       // (0.2 makes the box 86 mm long; print 2 used 10)
+usb_from_floor = 16;   // USB opening centre, height above the inside floor (Nano on the
+                       // mini breadboard: measure from the floor to the middle of the port).
+                       // The LED and grip-wire holes in the top end sit at this height too.
 usb_w = 12;            // USB opening width (across the box)
 usb_h = 7;             // USB opening height (toward the lid)
 usb_x = 0;             // USB opening centre, sideways offset from box centre
@@ -67,7 +69,9 @@ batt_w = 26.5;         // width (along the cane)
 batt_t = 17.5;         // thickness (up from the floor): sets the box depth
 batt_clip = 0;         // extra length if the snap clip sticks out past the battery's end
                        // (0: the battery fits across the 52 mm inside as in the test print)
-divider_h = 7;         // height of the wall between the battery bay and the electronics
+divider_h = 10.5;      // height of the wall between the battery bay and the electronics
+divider_edge_h = 3;    // the left and right ends of that wall are lower (wire pass-throughs)
+divider_edge_w = 6;    // width of each low end
 
 /* [Measure: LED, buzzer, wires] */
 led_face = "top";      // [lid, top]
@@ -78,7 +82,9 @@ buzzer_x = 12;         // buzzer centre (grille in the lid)
 buzzer_z = 70;
 wire_hole_d = 6;
 grip_wire_x = 14;      // hole in the top end for the grip (FSR) wires
-cable_x = -14;         // hole in the bottom end for the tip IMU cable
+cable_x = 22;          // hole in the bottom end for the tip IMU cable: at the side and
+cable_from_top = 3;    // high up, its top edge this far below the top of the box, so the
+                       // cable passes over the battery
 
 /* [Fit and print] */
 fit = 0.4;             // extra cradle clearance (diameter)
@@ -90,7 +96,7 @@ lid_t = 2.4;           // lid thickness
 dovetail_angle = 30;   // lid edge slope, degrees from straight up (<= 45 prints without supports)
 slide_clear = 0.3;     // sideways gap per edge in the groove: bigger = looser slide
 detent_h = 0.5;        // how far the click bump sticks out: 0 = no click
-min_inner_d = 23;      // inside depth (floor to lid) is at least this, for extra headroom
+min_inner_d = 23.5;    // inside depth (floor to lid) is at least this, for extra headroom
 
 $fn = 72;
 
@@ -117,6 +123,7 @@ back_y    = bore_r + 1.5;                     // outer face of the back wall
 in_y0     = back_y + wall;                    // inner face of the back wall (inside floor)
 lid_y0    = in_y0 + inner_d;                  // inner face of the lid
 front_y   = lid_y0 + lid_t;                   // front face of the box (lid sits flush)
+cable_y   = front_y - cable_from_top - wire_hole_d / 2;   // tip cable hole centre
 cradle_hw = slot_x_out + 2.5;                 // cradle half-width where it meets the shaft
 batt_z1   = wall + batt_w + 0.5;              // top of the battery bay (divider starts here)
 pcb_z0    = batt_z1 + divider_t + 1;          // perf board bottom edge
@@ -134,6 +141,10 @@ echo(str("USB opening: ", usb_w, " x ", usb_h, " mm, from ", usb_from_floor - us
          usb_from_floor + usb_h / 2, " mm above the floor (lid at ", inner_d, " mm)"));
 assert(usb_from_floor + usb_h / 2 <= inner_d - 0.5, "USB opening runs into the lid track");
 echo(str("Tallest part allowed on the perf board: ", inner_d - board_gap - pcb_t, " mm"));
+echo(str("Tip cable hole: ", cable_y - wire_hole_d / 2 - in_y0, " to ", cable_y + wire_hole_d / 2 - in_y0,
+         " mm above the floor (battery top at ", batt_t, " mm), ", cable_from_top,
+         " mm of wall above it, ", inner_w / 2 - abs(cable_x) - wire_hole_d / 2, " mm from the inside side wall"));
+assert(abs(cable_x) + wire_hole_d / 2 <= inner_w / 2, "tip cable hole runs into the side wall");
 
 // ------------------------------------------------------------------- helpers --
 // Cylinder along +Y (rotate maps +Z to +Y).
@@ -187,18 +198,22 @@ module box() {
     // top end: USB opening, grip wires, LED (optional)
     translate([usb_x - usb_w / 2, in_y0 + usb_from_floor - usb_h / 2, outer_h - wall - 1])
       cube([usb_w, usb_h, wall + 2]);
-    translate([grip_wire_x, in_y0 + inner_d * 0.55, outer_h - wall - 1])
+    // grip wires and LED, level with the USB opening's centre
+    translate([grip_wire_x, in_y0 + usb_from_floor, outer_h - wall - 1])
       cylinder(d = wire_hole_d, h = wall + 2);
     if (led_face == "top")
-      translate([led_x, in_y0 + inner_d * 0.55, outer_h - wall - 1]) cylinder(d = led_d, h = wall + 2);
+      translate([led_x, in_y0 + usb_from_floor, outer_h - wall - 1]) cylinder(d = led_d, h = wall + 2);
     // bottom end: tip IMU cable
-    translate([cable_x, in_y0 + inner_d * 0.55, -1]) cylinder(d = wire_hole_d, h = wall + 2);
+    translate([cable_x, cable_y, -1]) cylinder(d = wire_hole_d, h = wall + 2);
   }
 
   // (no perf board standoffs: the board sits on foam tape on the floor)
 
-  // divider between battery bay and electronics
-  translate([-inner_w / 2, in_y0 - 0.01, batt_z1]) cube([inner_w, divider_h, divider_t]);
+  // divider between battery bay and electronics: full height in the middle,
+  // low at the left and right ends so wires can pass over
+  translate([-inner_w / 2, in_y0 - 0.01, batt_z1]) cube([inner_w, divider_edge_h, divider_t]);
+  translate([-inner_w / 2 + divider_edge_w, in_y0 - 0.01, batt_z1])
+    cube([inner_w - 2 * divider_edge_w, divider_h, divider_t]);
 }
 
 // ---------------------------------------------------------------------- lid --

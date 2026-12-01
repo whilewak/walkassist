@@ -44,6 +44,7 @@ Critical path: **mount → record → gait analysis**. Outputs can happen in par
 | `tools/log_serial.py`, `tools/plot_session.py` | Record labeled sessions to `data/`, plot them |
 | `cad/clamp_box.scad` | Parametric OpenSCAD model of the box (box, lid, fit and slide test pieces), current version |
 | `cad/print1/` | First full print (11/25): its exact model, measurements and a photo |
+| `cad/print2/` | Second print: its exact model, measurements and what changed for print 3 |
 | `docs/circuit.svg` | Breadboard wiring diagram (regenerate with `python3 tools/gen_circuit.py docs/circuit.svg`) |
 
 ---
@@ -136,12 +137,13 @@ The breadboard has no spare rows for these, so each is a small soldered assembly
 
 ## Phase 2 — Mount on the cane
 
-Box: `cad/clamp_box.scad`, about **60 × 96 × 40.5 mm** (inside 52 × 91 × 23 mm: 27 mm battery bay, 7 mm-tall divider, 62 mm electronics bay with 10 mm spare above the board for wires). Openings: top end = LED (left), USB 12 × 7 mm centred 14 mm above the floor (middle), grip wires (right); bottom end = tip IMU cable; lid = buzzer grille.
+Box (print 3): `cad/clamp_box.scad`, about **60 × 86 × 41 mm** (inside 52 × 81 × 23.5 mm: 27 mm battery bay, divider 10.5 mm tall with 3 mm-tall ends for wires, 52 mm electronics bay). Openings: top end = LED (left), USB 12 × 7 mm (middle), grip wires (right), all centred 16 mm above the floor; bottom end = tip IMU cable, at the left edge 3 mm below the top so it clears the battery; lid = buzzer grille. Earlier prints: `cad/print1/`, `cad/print2/`.
 
 - [x] Fit test, slide test and first full box printed; Nano on the mini breadboard and the 9 V fit.
-- [ ] Reprint with the revised model: 10 mm longer, 3 mm deeper, lower divider (7 mm), thinner USB opening moved up to match the Nano on the breadboard (measure the port height first: `usb_from_floor`).
+- [x] Print 2: 10 mm longer, 3 mm deeper, 7 mm divider, thinner USB opening moved up.
+- [ ] Print 3: back to 86 mm long, 41 mm deep, 10.5 mm divider with low ends, USB opening 2 mm higher with the LED and grip-wire holes level with it, tip-cable hole moved above the battery.
 - [ ] Mount the box: rubber strip on the shaft, then each of the 3 zip ties up through one slot, across the floor groove, down the other slot and around the shaft (before the breadboard and battery go in).
-- [ ] Stick the breadboard to the floor (its own adhesive back) **pushed up against the top wall**, so the Nano's USB port sits right behind the USB opening (the 10 mm spare space then ends up next to the divider). Battery flat in its bay, lid slid down until it clicks.
+- [ ] Stick the breadboard to the floor (its own adhesive back) **pushed up against the top wall**, so the Nano's USB port sits right behind the USB opening. Battery flat in its bay, lid slid down until it clicks.
 - [ ] Round FSR on top of the grip where the palm presses hardest, under one thin layer of tape; wires in through the top-right hole.
 - [ ] Tip IMU ~10–15 cm above the rubber tip, mounted **rigidly** (hot glue + zip ties + heat shrink).
 - [ ] 4-wire cable down the shaft, zip-tied every ~15 cm, strain relief at both ends, in through the bottom hole.
