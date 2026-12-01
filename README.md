@@ -21,7 +21,7 @@ Critical path: **mount → record → gait analysis**. Outputs can happen in par
 | Topic | Decision |
 |---|---|
 | Inputs | **Round FSR** grip pressure sensor on A0 (replaced the capacitive touch board, see 1.4) + 2 IMUs (onboard LSM6DS3 at the handle, MPU-6050 near the tip over I2C) |
-| Outputs | **RGB LED** (visual: status and warnings) + **active buzzer** (audio: cues, fall alarm, locator). Two output modalities. The vibration motor was dropped: cues that were going to be in-hand vibrations are now short buzzer patterns + LED, which people nearby can also hear. |
+| Outputs | **RGB LED** (visual: status and warnings) + **passive buzzer** (audio: pitched cues, fall alarm, locator). Two output modalities. The vibration motor was dropped: cues that were going to be in-hand vibrations are now short buzzer patterns + LED, which people nearby can also hear. |
 | Phone link | **WiFi access point** hosted by the Nano: the phone joins the cane's network and opens a status page. No app, no internet, works on any phone. (The Nano can't run WiFi and BLE at the same time, so we use one.) |
 | Power | **9 V battery** → Nano VIN (accepts ~4.5–21 V). LED and buzzer run from the Nano's 3.3 V pin (buzzer through a transistor). No power switch in the box: unplug the battery clip to turn off. |
 | Enclosure | 3D-printed box (`cad/clamp_box.scad`) zip-tied to the shaft just below the handle; sliding lid; the 9 V lies flat in its own bay; Nano on a **mini breadboard** (wiring: `docs/circuit.svg`). |
@@ -41,8 +41,9 @@ Critical path: **mount → record → gait analysis**. Outputs can happen in par
 | `firmware/README.md` | Pin map, wiring, how to run the sketches |
 | `tools/arduino.sh` | Compile / upload / monitor (used by the VS Code tasks) |
 | `tools/log_serial.py`, `tools/plot_session.py` | Record labeled sessions to `data/`, plot them |
-| `cad/clamp_box.scad` | Parametric OpenSCAD model of the box (box, lid, fit and slide test pieces) |
-| `docs/circuit.svg` | Breadboard wiring diagram |
+| `cad/clamp_box.scad` | Parametric OpenSCAD model of the box (box, lid, fit and slide test pieces), current version |
+| `cad/print1/` | First full print (11/25): its exact model, measurements and a photo |
+| `docs/circuit.svg` | Breadboard wiring diagram (regenerate with `python3 tools/gen_circuit.py docs/circuit.svg`) |
 
 ---
 
@@ -55,7 +56,7 @@ Critical path: **mount → record → gait analysis**. Outputs can happen in par
 | MPU-6050 (6-DOF) | IMU #2 near the tip (I2C `0x68`). |
 | **Round FSR** (Alpha MF01A-N-221-A01) | Grip pressure sensor on A0 |
 | Mini breadboard (~17 rows, no power rails) | Holds the Nano; every wire plugs in next to its pin (see `docs/circuit.svg`) |
-| Active buzzer | Audio output |
+| Passive buzzer | Audio output (the Nano plays tones, so each cue has its own pitch) |
 | 9 V battery with snap clip | Power → Nano VIN |
 | Printed clamp box + lid | Enclosure on the cane |
 | Adafruit 9-DOF (L3GD20H + LSM303) | Backup tip IMU if MPU-6050s misbehave (needs a new driver) |
@@ -71,13 +72,13 @@ Pulse sensor, TMP36 temperature sensor, APDS-9960, sound impact sensor, ADXL335,
 |---|---|
 | Resistors: **1 × 10 kΩ**, **1 × 1 kΩ**, **3 × 220 Ω** | FSR divider (on the breadboard), buzzer transistor base, LED colours |
 | 1 × **S8050** NPN transistor (have it; a 2N4401 / 2N2222 also works, but **not the S8550**, which is PNP) | Buzzer driver |
-| RGB LED (check common cathode vs. anode) | Status light |
+| RGB LED, **common anode** (have it) | Status light |
 | Female-female jumper wires | FSR legs (don't solder them), off-board assemblies |
 | 4-conductor wire (~1.5 m) | Tip IMU cable down the shaft, one continuous run |
 | Zip ties (4.8 × 1.4 mm fit the box slots), rubber strip, heat shrink | Mounting |
 | Spare 9 V batteries | Demo |
 
-- [ ] Check the buzzer is **active**: it beeps when connected straight to 3.3 V (a passive one only clicks).
+- [x] Buzzer checked: it's **passive** (only clicks on DC), so the code plays tones (`passive_buzzer_test` finds its loudest pitch).
 - [ ] Keep receipts for the final budget slide.
 
 ---
@@ -117,8 +118,9 @@ Pulse sensor, TMP36 temperature sensor, APDS-9960, sound impact sensor, ADXL335,
 
 ### 1.5 Outputs
 The breadboard has no spare rows for these, so each is a small soldered assembly with wires that plug in next to its pin (dashed boxes in `docs/circuit.svg`).
-- [ ] **Active buzzer driver:** S8050 NPN (flat side facing you: usually E-B-C; confirm with a multimeter's diode test, base = the leg that reads ~0.6 V to both others with the red probe on it). 1 kΩ on the base → wire to **D4**; buzzer − on the collector, buzzer + → **3V3**; emitter → **GND** (right). On/off only; vary the **beep timing** to tell sounds apart (soft ticks = rhythm cue, short chirps = locator, fast continuous = alarm).
-- [ ] **RGB LED:** 220 Ω soldered on each colour leg → **D5** (red), **D6** (green), **D9** (blue); common (longest) leg → **GND** (right). Pushed into the top-left hole of the box.
+- [x] **Buzzer driver** soldered and tested: S8050 NPN (flat side facing you: usually E-B-C; confirm with a multimeter's diode test, base = the leg that reads ~0.6 V to both others with the red probe on it). 1 kΩ on the base → wire to **D4**; buzzer − on the collector, buzzer + → **3V3** strip; emitter → **GND** (right). Passive buzzer: `cane_output.h` plays a tone per beep, so cues differ by pitch and timing (soft low ticks = rhythm cue, rising chirps = locator, two-tone siren = alarm). Set `setPitch()` to its loudest frequency.
+- [x] **RGB LED** soldered: 220 Ω on each colour leg → **D5** (red), **D6** (green), **D9** (blue). It's **common anode**: common (longest) leg → **3V3**, via the 3V3 strip in the right half of the free **top row** (jumper from the 3V3 row). A colour lights when its pin goes LOW; the code handles that (`COMMON_ANODE = true`, and the default in `cane_output.h`). Pushed into the top-left hole of the box.
+- [ ] Run `led_test`: red, green, blue, white, amber, off, 1 s each.
 - [x] Pattern library `cane_output.h`: every sound and light from Phase 7, non-blocking, background + one-shot layers. Timing checked in simulation (13 checks).
 - [x] `output_test` sketch: each pattern by key, or `d` for a demo of every situation.
 - [ ] Run `output_test` on the real LED and buzzer; tune timings by ear, check the amber mix looks amber.
@@ -133,11 +135,12 @@ The breadboard has no spare rows for these, so each is a small soldered assembly
 
 ## Phase 2 — Mount on the cane
 
-Box: `cad/clamp_box.scad`, about **60 × 86 × 37.5 mm** (inside 52 × 81 × 20 mm: 27 mm battery bay, divider, 52 mm electronics bay). Openings: top end = LED (left), USB (middle), grip wires (right); bottom end = tip IMU cable; lid = buzzer grille.
+Box: `cad/clamp_box.scad`, about **60 × 96 × 40.5 mm** (inside 52 × 91 × 23 mm: 27 mm battery bay, 7 mm-tall divider, 62 mm electronics bay with 10 mm spare above the board for wires). Openings: top end = LED (left), USB 12 × 7 mm centred 14 mm above the floor (middle), grip wires (right); bottom end = tip IMU cable; lid = buzzer grille.
 
-- [x] Fit test, slide test and full box printed; Nano on the mini breadboard and the 9 V fit, USB lines up with its opening.
+- [x] Fit test, slide test and first full box printed; Nano on the mini breadboard and the 9 V fit.
+- [ ] Reprint with the revised model: 10 mm longer, 3 mm deeper, lower divider (7 mm), thinner USB opening moved up to match the Nano on the breadboard (measure the port height first: `usb_from_floor`).
 - [ ] Mount the box: rubber strip on the shaft, then each of the 3 zip ties up through one slot, across the floor groove, down the other slot and around the shaft (before the breadboard and battery go in).
-- [ ] Stick the breadboard to the floor (its own adhesive back), battery flat in its bay, lid slid down until it clicks.
+- [ ] Stick the breadboard to the floor (its own adhesive back) **pushed up against the top wall**, so the Nano's USB port sits right behind the USB opening (the 10 mm spare space then ends up next to the divider). Battery flat in its bay, lid slid down until it clicks.
 - [ ] Round FSR on top of the grip where the palm presses hardest, under one thin layer of tape; wires in through the top-right hole.
 - [ ] Tip IMU ~10–15 cm above the rubber tip, mounted **rigidly** (hot glue + zip ties + heat shrink).
 - [ ] 4-wire cable down the shaft, zip-tied every ~15 cm, strain relief at both ends, in through the bottom hole.

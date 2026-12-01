@@ -2,26 +2,34 @@
 //
 // Wiring (see docs/circuit.svg):
 //   Buzzer: D4 -> 1 kOhm -> S8050 (NPN) base; buzzer between 3V3 and collector;
-//           emitter -> GND. Active buzzer: on/off only, so sounds differ by timing.
-//   RGB LED: D5 (red), D6 (green), D9 (blue), each through 220 Ohm;
-//           common cathode -> GND (pass commonAnode = true if yours is common anode).
+//           emitter -> GND.
+//           Ours is a PASSIVE buzzer (the default): the Nano plays a tone on D4,
+//           so each sound has its own pitch as well as its own timing.
+//           For an ACTIVE buzzer (beeps by itself on DC) pass passiveBuzzer = false:
+//           D4 then just switches it on and off.
+//   RGB LED: D5 (red), D6 (green), D9 (blue), each through 220 Ohm.
+//           Ours is COMMON ANODE: common (longest) leg -> 3V3, and a colour lights
+//           when its pin goes LOW. begin() assumes this by default; pass
+//           commonAnode = false for a common-cathode LED (common leg -> GND).
 //
 // Each output has two layers:
 //   background - loops (or holds) until you change it: setBeep(), setRhythm(), setLight()
 //   one-shot   - plays once on top, then the background resumes: playBeep(), flashLight()
 // Call update() every loop; it never blocks, so sensing keeps running.
 //
-// Sounds (README, Phase 7):
-//   ACK        one short chirp            gesture acknowledged
-//   CONFIRM    double beep                calibration done / accepted
-//   SLIP       one short beep             tip slip
-//   NEAR_FALL  three quick beeps          stumble
-//   REST       slow double beep every 4 s fatigue: "take a rest"
-//   STOP_REST  three firm beeps, pause    high risk: "stop and rest"
-//   LOCATOR    two chirps every 2 s       dropped cane: "find me"
-//   COUNTDOWN  beeps getting faster       fall detected, double tap to cancel
-//   ALARM      continuous                 fall not cancelled
-//   RHYTHM     short tick every N ms      unsteady gait: tick at the user's own cadence
+// Sounds (README, Phase 7); pitches for the passive buzzer, at the default setPitch(2700):
+//   ACK        one short chirp, 3200 Hz          gesture acknowledged
+//   CONFIRM    two beeps rising 2700 -> 3400 Hz  calibration done / accepted
+//   SLIP       one short beep, 2200 Hz           tip slip
+//   NEAR_FALL  three quick beeps, 3400 Hz        stumble
+//   REST       slow low double beep every 4 s    fatigue: "take a rest" (1800 Hz)
+//   STOP_REST  three firm beeps, pause, 2400 Hz  high risk: "stop and rest"
+//   LOCATOR    rising chirp pair every 2 s       dropped cane: "find me" (2000 -> 3000 Hz)
+//   COUNTDOWN  beeps getting faster, 3000 Hz     fall detected, double tap to cancel
+//   ALARM      two-tone siren 2500 / 3500 Hz     fall not cancelled
+//   RHYTHM     soft low tick every N ms, 1500 Hz unsteady gait: tick at the user's own cadence
+// setPitch(hz) moves every pitch together, e.g. to the buzzer's loudest
+// frequency found with passive_buzzer_test.
 // Lights:
 //   GREEN stable, AMBER rising risk, RED high risk, AMBER_FLASH / RED_FLASH
 //   warnings, LOCATE blinking white ("find me"), WHITE (used for short flashes).
@@ -78,17 +86,22 @@ class CaneOutput {
   static const uint32_t COUNTDOWN_MS = 15000;      // cancel window
 
   void begin(uint8_t buzzerPin = 4, uint8_t rPin = 5, uint8_t gPin = 6, uint8_t bPin = 9,
-             bool commonAnode = false) {
+             bool commonAnode = true, bool passiveBuzzer = true) {
     buzPin_ = buzzerPin; rPin_ = rPin; gPin_ = gPin; bPin_ = bPin;
     commonAnode_ = commonAnode;
+    passive_ = passiveBuzzer;
     pinMode(buzPin_, OUTPUT);
     pinMode(rPin_, OUTPUT); pinMode(gPin_, OUTPUT); pinMode(bPin_, OUTPUT);
-    writeBuzzer(false);
+    writeBuzzer(false, 0);
     writeColor(0, 0, 0);
   }
 
   // 0..255, scales every colour (default 255).
   void setBrightness(uint8_t b) { brightness_ = b; }
+
+  // Passive buzzer only: shifts every pitch so that the "middle" pitch (2700 Hz by
+  // default) becomes `hz`. Set it to the buzzer's loudest frequency.
+  void setPitch(uint16_t hz) { pitch_ = hz; }
 
   // ---- buzzer ----
   void setBeep(Beep b, uint32_t now = millis()) {
@@ -132,7 +145,8 @@ class CaneOutput {
     bool fgActive = advance(fg_, now, fgOn);
     bool bgOn = false;
     advance(bg_, now, bgOn);
-    writeBuzzer(fgActive ? fgOn : bgOn);
+    if (fgActive) writeBuzzer(fgOn, toneHz(fg_));
+    else writeBuzzer(bgOn, toneHz(bg_));
 
     // LED: a running flash wins over the background.
     Light show = light_;
@@ -150,6 +164,7 @@ class CaneOutput {
 
   // For tests: what the outputs are doing right now.
   bool buzzerOn() const { return buzzerOn_; }
+  uint16_t buzzerHz() const { return buzzerOn_ ? hz_ : 0; }   // passive buzzer pitch now
   uint8_t red() const { return r_; }
   uint8_t green() const { return g_; }
   uint8_t blue() const { return b_; }
@@ -174,7 +189,7 @@ class CaneOutput {
     static const uint16_t rest[] = {80, 120, 80, 3720};
     static const uint16_t stopRest[] = {200, 200, 200, 200, 200, 1800};
     static const uint16_t locator[] = {60, 80, 60, 1800};
-    static const uint16_t alarm[] = {1000, 0};
+    static const uint16_t alarm[] = {250, 0, 250, 0};   // continuous; two tones on a passive buzzer
     switch (b) {
       case Beep::ACK: return {ack, 1, false};
       case Beep::CONFIRM: return {confirm, 3, false};
@@ -183,9 +198,30 @@ class CaneOutput {
       case Beep::REST: return {rest, 4, true};
       case Beep::STOP_REST: return {stopRest, 6, true};
       case Beep::LOCATOR: return {locator, 4, true};
-      case Beep::ALARM: return {alarm, 2, true};
+      case Beep::ALARM: return {alarm, 4, true};
       default: return {nullptr, 0, false};   // OFF, and the computed ones below
     }
+  }
+
+  // Pitch (Hz) for the current step of track `t`, designed around 2700 Hz and
+  // scaled to setPitch(). Only used with a passive buzzer.
+  uint16_t toneHz(const Track& t) const {
+    uint16_t hz = 2700;
+    bool second = t.step >= 2;   // second beep of a pair
+    switch (t.beep) {
+      case Beep::ACK: hz = 3200; break;
+      case Beep::CONFIRM: hz = second ? 3400 : 2700; break;
+      case Beep::SLIP: hz = 2200; break;
+      case Beep::NEAR_FALL: hz = 3400; break;
+      case Beep::REST: hz = 1800; break;
+      case Beep::STOP_REST: hz = 2400; break;
+      case Beep::LOCATOR: hz = second ? 3000 : 2000; break;
+      case Beep::COUNTDOWN: hz = 3000; break;
+      case Beep::ALARM: hz = second ? 3500 : 2500; break;
+      case Beep::RHYTHM: hz = 1500; break;
+      default: break;
+    }
+    return (uint32_t)hz * pitch_ / 2700;
   }
 
   void start(Track& t, Beep b, uint32_t now) {
@@ -268,14 +304,32 @@ class CaneOutput {
     analogWrite(bPin_, commonAnode_ ? 255 - b : b);
   }
 
-  void writeBuzzer(bool on) {
-    if (on == buzzerOn_ && buzzerWritten_) return;
-    buzzerOn_ = on; buzzerWritten_ = true;
-    digitalWrite(buzPin_, on ? HIGH : LOW);
+  // Only touches the pin when something changes, so a tone isn't restarted
+  // every loop (that would make it crackle).
+  void writeBuzzer(bool on, uint16_t hz) {
+    if (!passive_) {
+      if (on == buzzerOn_ && buzzerWritten_) return;
+      buzzerOn_ = on; buzzerWritten_ = true;
+      digitalWrite(buzPin_, on ? HIGH : LOW);
+      return;
+    }
+    if (on == buzzerOn_ && (!on || hz == hz_) && buzzerWritten_) return;
+    buzzerWritten_ = true;
+    if (on) {
+      tone(buzPin_, hz);
+      hz_ = hz;
+    } else {
+      noTone(buzPin_);
+      digitalWrite(buzPin_, LOW);   // transistor fully off between tones
+    }
+    buzzerOn_ = on;
   }
 
   uint8_t buzPin_ = 4, rPin_ = 5, gPin_ = 6, bPin_ = 9;
-  bool commonAnode_ = false;
+  bool commonAnode_ = true;
+  bool passive_ = true;
+  uint16_t pitch_ = 2700;
+  uint16_t hz_ = 0;
   uint8_t brightness_ = 255;
 
   Track bg_, fg_;

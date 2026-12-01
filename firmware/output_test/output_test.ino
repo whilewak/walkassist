@@ -1,10 +1,13 @@
 // WALKASSIST - output test: every LED colour and buzzer pattern.
 //
 // Wiring (see docs/circuit.svg):
-//   Buzzer driver: D4 -> 1 kOhm -> S8050 (NPN) base, buzzer + -> 3V3, buzzer - -> collector,
-//                  emitter -> GND.
-//   RGB LED: D5 red, D6 green, D9 blue (220 Ohm each), common leg -> GND.
-//   Common-anode LED? Set COMMON_ANODE to true.
+//   Buzzer driver: D4 -> 1 kOhm -> S8050 (NPN) base, buzzer + -> 3V3 (top-row strip),
+//                  buzzer - -> collector, emitter -> GND.
+//   RGB LED (common anode): D5 red, D6 green, D9 blue (220 Ohm each),
+//                  common (longest) leg -> 3V3 (top-row strip).
+//   Common-cathode LED instead? Set COMMON_ANODE to false and put its common leg on GND.
+//   Our buzzer is PASSIVE (each sound has its own pitch). Active buzzer instead?
+//   Set PASSIVE_BUZZER to false.
 //
 // Open the Serial Monitor at 115200 and type a key + Enter:
 //
@@ -15,6 +18,8 @@
 //     5 rest   6 stop-and-rest   7 locator             1 ack chirp   2 confirm
 //     8 fall countdown   9 alarm   t rhythm ticks      3 slip beep   4 near-fall
 //     +/- rhythm faster / slower (100 ms steps)
+//     [ / ] all pitches lower / higher (100 Hz steps; passive buzzer). Use it to find
+//           the loudest setting, then put that in BUZZER_PITCH.
 //
 //   Lights:  g green   a amber   r red   A amber flashing   R red flashing
 //            l locate (white blinking)   w white flash (one-shot)   o off
@@ -26,8 +31,12 @@
 
 const uint8_t BUZZER_PIN = 4;
 const uint8_t LED_R = 5, LED_G = 6, LED_B = 9;
-const bool COMMON_ANODE = false;
+const bool COMMON_ANODE = true;   // our LED: common leg on 3V3
+const bool PASSIVE_BUZZER = true; // our buzzer: needs a tone
+const uint16_t BUZZER_PITCH = 2700;  // middle pitch; set to the buzzer's loudest frequency
 const uint32_t DEMO_STEP_MS = 6000;
+
+uint16_t pitch = BUZZER_PITCH;
 
 CaneOutput out;
 uint16_t rhythmMs = 1000;
@@ -41,6 +50,7 @@ void printMenu() {
   Serial.println("Output test. d = demo, s = stop.");
   Serial.println("Sounds: 1 ack, 2 confirm, 3 slip, 4 near-fall (one-shots);");
   Serial.println("        5 rest, 6 stop-and-rest, 7 locator, 8 countdown, 9 alarm, t rhythm, +/- speed");
+  Serial.println("        [ / ] pitch down / up (passive buzzer)");
   Serial.println("Lights: g green, a amber, r red, A amber flash, R red flash, l locate, w white flash, o off");
 }
 
@@ -94,6 +104,12 @@ void handleKey(char c, uint32_t now) {
     case 't': out.setRhythm(rhythmMs, now); break;
     case '+': rhythmMs = rhythmMs > 400 ? rhythmMs - 100 : 300; out.setRhythm(rhythmMs, now); break;
     case '-': rhythmMs = rhythmMs < 2000 ? rhythmMs + 100 : 2000; out.setRhythm(rhythmMs, now); break;
+    case '[': case ']':
+      pitch = (c == ']') ? (pitch < 4500 ? pitch + 100 : 4500) : (pitch > 1000 ? pitch - 100 : 1000);
+      out.setPitch(pitch);
+      out.playBeep(Beep::CONFIRM, now);
+      Serial.print("pitch "); Serial.print(pitch); Serial.println(" Hz (CONFIRM beeps at this setting)");
+      return;
     case 'g': out.setLight(Light::GREEN, now); break;
     case 'a': out.setLight(Light::AMBER, now); break;
     case 'r': out.setLight(Light::RED, now); break;
@@ -116,7 +132,8 @@ void setup() {
   uint32_t start = millis();
   while (!Serial && millis() - start < 3000) {}
   pinMode(LED_BUILTIN, OUTPUT);
-  out.begin(BUZZER_PIN, LED_R, LED_G, LED_B, COMMON_ANODE);
+  out.begin(BUZZER_PIN, LED_R, LED_G, LED_B, COMMON_ANODE, PASSIVE_BUZZER);
+  out.setPitch(pitch);
   out.setLight(Light::GREEN);
 }
 

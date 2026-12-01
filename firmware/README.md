@@ -10,6 +10,10 @@ that folder to the compiler. In the Arduino IDE, copy or symlink
 |---|---|
 | `i2c_scan/` | Lists every I2C device. Run this first to check the wiring. |
 | `touch_test/` | Grip sensor (FSR) test: pressure readings, gestures, and the 2-minute hold test. |
+| `led_test/` | Simple RGB LED check: red, green, blue, white, amber, off, 1 s each. |
+| `fsr_test/` | Simple FSR check: raw pressure on A0 with a bar, min / max, and GRIP above 150. |
+| `buzzer_test/` | Simple **active** buzzer check: short beep, pause, 1 s beep, pause; orange LED mirrors D4. |
+| `passive_buzzer_test/` | **Passive** buzzer check: frequency sweep to find the loudest pitch, a preview of pitched cue sounds, and type a frequency to hold it. |
 | `output_test/` | Every LED colour and buzzer pattern, by key or as a demo of each cane situation. |
 | `imu_logger/` | Reads both IMUs and the grip sensor at 100 Hz and streams CSV over USB. |
 
@@ -22,8 +26,9 @@ Full schematic: [`docs/circuit.svg`](../docs/circuit.svg). Everything runs at 3.
 | 3V3, GND | All modules' power | Never 9 V here |
 | A4 (SDA), A5 (SCL) | MPU-6050 tip IMU | Onboard LSM6DS3 shares this bus (0x6A) |
 | A0 | Round FSR grip sensor | 3V3 → FSR → row 16 → jumper → A0; 10 kΩ from row 16 to GND |
-| D4 | 1 kΩ → S8050 base → active buzzer | Buzzer + leg to 3V3, − leg to collector; emitter to GND |
-| D5 / D6 / D9 (PWM) | 220 Ω → RGB LED red / green / blue | Common cathode to GND |
+| D4 | 1 kΩ → S8050 base → **passive** buzzer (tones via `tone()`) | Buzzer + leg to the 3V3 strip (top row, right half), − leg to collector; emitter to GND (right) |
+| D5 / D6 / D9 (PWM) | 220 Ω → RGB LED red / green / blue | **Common anode**: longest leg to the 3V3 strip; a colour lights when its pin is LOW |
+| Top row, right half | **3V3 strip** (jumper from the 3V3 row) | Feeds the LED common anode and buzzer + (the 3V3 row's own holes are full) |
 | VIN | 9 V battery + | Battery − to GND |
 
 Free: D2, D3, D7, D8, D10–D12, A1–A3, A6, A7. Avoid D0/D1 (Serial1) and D13 (onboard LED).
@@ -76,25 +81,31 @@ Upload `touch_test` and open the Serial Monitor:
 
 ## Outputs: LED and buzzer patterns (`cane_output.h`)
 
-Wiring: buzzer driver on **D4** (1 kΩ → S8050 NPN, buzzer + to 3V3), RGB LED on
-**D5 / D6 / D9** through 220 Ω, common leg to GND (see `docs/circuit.svg`).
+Wiring: buzzer driver on **D4** (1 kΩ → S8050 NPN, buzzer + to the 3V3 strip), RGB LED on
+**D5 / D6 / D9** through 220 Ω, **common anode** leg to the 3V3 strip (see `docs/circuit.svg`).
 
 Each output has a **background** pattern that loops until changed and a
 **one-shot** that plays on top, then the background carries on. `update()`
 never blocks, so sensing keeps running.
 
-| Sound | Pattern | Meaning |
-|---|---|---|
-| `ACK` | one 40 ms chirp | gesture acknowledged |
-| `CONFIRM` | two 80 ms beeps | calibration done / accepted |
-| `SLIP` | one 60 ms beep | tip slip |
-| `NEAR_FALL` | three quick 60 ms beeps | stumble |
-| `REST` | double beep every 4 s | fatigue: take a rest |
-| `STOP_REST` | three firm beeps, pause, repeat | high risk: stop and rest |
-| `LOCATOR` | two chirps every 2 s | dropped cane: find me |
-| `COUNTDOWN` | 15 s of beeps speeding up (1 s → 0.25 s apart) | fall detected: double tap to cancel |
-| `ALARM` | continuous | fall not cancelled |
-| `RHYTHM` | 25 ms tick every N ms (`setRhythm(N)`) | unsteady gait: tick at the user's cadence |
+Our buzzer is **passive**, so the Nano plays a tone for each beep and every sound
+has its own **pitch** as well as its own timing. `setPitch(hz)` moves all pitches
+together (default 2700 Hz as the middle): set it to the buzzer's loudest
+frequency from `passive_buzzer_test`. For an active buzzer, pass
+`passiveBuzzer = false` to `begin()`: it then just switches D4 on and off.
+
+| Sound | Pattern | Pitch | Meaning |
+|---|---|---|---|
+| `ACK` | one 40 ms chirp | 3200 Hz | gesture acknowledged |
+| `CONFIRM` | two 80 ms beeps | rising 2700 → 3400 Hz | calibration done / accepted |
+| `SLIP` | one 60 ms beep | 2200 Hz | tip slip |
+| `NEAR_FALL` | three quick 60 ms beeps | 3400 Hz | stumble |
+| `REST` | double beep every 4 s | low, 1800 Hz | fatigue: take a rest |
+| `STOP_REST` | three firm beeps, pause, repeat | 2400 Hz | high risk: stop and rest |
+| `LOCATOR` | rising chirp pair every 2 s | 2000 → 3000 Hz | dropped cane: find me |
+| `COUNTDOWN` | 15 s of beeps speeding up (1 s → 0.25 s apart) | 3000 Hz | fall detected: double tap to cancel |
+| `ALARM` | continuous two-tone siren, 250 ms each | 2500 / 3500 Hz | fall not cancelled |
+| `RHYTHM` | 25 ms tick every N ms (`setRhythm(N)`) | soft, 1500 Hz | unsteady gait: tick at the user's cadence |
 
 | Light | Meaning |
 |---|---|
@@ -107,7 +118,8 @@ never blocks, so sensing keeps running.
 ```cpp
 #include <cane_output.h>
 CaneOutput out;
-out.begin();                          // D4 buzzer, D5/D6/D9 LED (common cathode)
+out.begin();                          // D4 passive buzzer, D5/D6/D9 common-anode LED (the defaults)
+out.setPitch(2700);                   // optional: the buzzer's loudest frequency
 out.setLight(Light::AMBER);           // background light
 out.setRhythm(900);                   // background sound: tick every 900 ms
 out.playBeep(Beep::NEAR_FALL);        // one-shot on top, rhythm carries on after
@@ -117,7 +129,7 @@ out.update();                         // every loop
 **Test:** upload `output_test`, open the Serial Monitor and type `d` for a demo
 of every situation (6 s each), or single keys (listed at startup) to try each
 sound and colour. The Nano's orange LED blinks steadily the whole time to show
-nothing blocks. Common-anode LED: set `COMMON_ANODE = true` in the sketch.
+nothing blocks. `COMMON_ANODE = true` matches our LED; set it to `false` for a common-cathode one.
 
 ## Wiring: tip IMU (MPU-6050 / GY-521 board)
 
