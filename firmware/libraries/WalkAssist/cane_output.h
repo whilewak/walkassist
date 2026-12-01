@@ -32,7 +32,8 @@
 // frequency found with passive_buzzer_test.
 // Lights:
 //   GREEN stable, AMBER rising risk, RED high risk, AMBER_FLASH / RED_FLASH
-//   warnings, LOCATE blinking white ("find me"), WHITE (used for short flashes).
+//   warnings, LOCATE blinking white ("find me"), WHITE (used for short flashes),
+//   BLUE waiting to calibrate, BLUE_BLINK calibrating.
 
 #pragma once
 #include <Arduino.h>
@@ -42,7 +43,7 @@ enum class Beep : uint8_t {
 };
 
 enum class Light : uint8_t {
-  OFF, GREEN, AMBER, RED, AMBER_FLASH, RED_FLASH, LOCATE, WHITE
+  OFF, GREEN, AMBER, RED, AMBER_FLASH, RED_FLASH, LOCATE, WHITE, BLUE, BLUE_BLINK
 };
 
 inline const char* beepName(Beep b) {
@@ -72,6 +73,8 @@ inline const char* lightName(Light l) {
     case Light::RED_FLASH: return "red flashing";
     case Light::LOCATE: return "white blinking";
     case Light::WHITE: return "white";
+    case Light::BLUE: return "blue";
+    case Light::BLUE_BLINK: return "blue blinking";
   }
   return "?";
 }
@@ -285,6 +288,8 @@ class CaneOutput {
       case Light::AMBER_FLASH: blink(since, 150, 150, 255, 80, 0); break;
       case Light::RED_FLASH: blink(since, 250, 250, 255, 0, 0); break;
       case Light::LOCATE: blink(since, 150, 850, 255, 255, 255); break;
+      case Light::BLUE: writeColor(0, 0, 255); break;
+      case Light::BLUE_BLINK: blink(since, 500, 500, 0, 0, 255); break;
     }
   }
 

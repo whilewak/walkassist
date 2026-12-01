@@ -2,12 +2,13 @@
 
 Board: **Arduino Nano 33 IoT** (Arduino IDE → Boards Manager → "Arduino SAMD Boards").
 No libraries need installing. Shared drivers live in `libraries/WalkAssist/`
-(`cane_imu.h`, `cane_touch.h`, `cane_output.h`); `tools/arduino.sh` and the VS Code tasks pass
+(`cane_imu.h`, `cane_touch.h`, `cane_output.h`, `cane_brain.h`); `tools/arduino.sh` and the VS Code tasks pass
 that folder to the compiler. In the Arduino IDE, copy or symlink
 `libraries/WalkAssist` into `~/Documents/Arduino/libraries/` instead.
 
 | Sketch | What it does |
 |---|---|
+| **`walkassist/`** | **Main firmware for the demo**: steps, personal baseline, risk score, fall / dropped-cane detection, LED + buzzer. See "Running the demo" below. |
 | `i2c_scan/` | Lists every I2C device. Run this first to check the wiring. |
 | `touch_test/` | Grip sensor (FSR) test: pressure readings, gestures, and the 2-minute hold test. |
 | `led_test/` | Simple RGB LED check: red, green, blue, white, amber, off, 1 s each. |
@@ -16,6 +17,35 @@ that folder to the compiler. In the Arduino IDE, copy or symlink
 | `passive_buzzer_test/` | **Passive** buzzer check: frequency sweep to find the loudest pitch, a preview of pitched cue sounds, and type a frequency to hold it. |
 | `output_test/` | Every LED colour and buzzer pattern, by key or as a demo of each cane situation. |
 | `imu_logger/` | Reads both IMUs and the grip sensor at 100 Hz and streams CSV over USB. |
+
+## Running the demo (`walkassist/`)
+
+Upload `walkassist`, open the Serial Monitor (115200). It prints events
+(calibrated, level changes, falls, drops) and a status line every second:
+state, level, score, walking or not, stride time and variability vs. the
+baseline, tilt, grip pressure.
+
+| Step | Do | Cane |
+|---|---|---|
+| 0 | Power on with the cane still and upright for 2 s | white, then **blue** |
+| 1 | Grip and walk normally ~30 s | **blue blinking** while learning; then **double beep + green** |
+| | **Double tap** | accepted (chirp); green |
+| 2 | Walk unsteadily (irregular rhythm) | **amber** + soft ticks at your own cadence |
+| 3 | Keep walking badly ~8 s | **red** + stop-and-rest beeps; double tap = "I'm OK" (score reset) |
+| 4 | Let go so the cane falls | **locator chirps + white blinking**; grip to stop |
+| 5 | Lay the cane down while gripping it | **fall countdown** (red flashing, beeps speed up); double tap cancels, else **alarm** after 15 s |
+
+After 4 or 5, stand the cane upright for a second before the next drop/fall
+(it re-arms only once upright). Much slower but steady walking = fatigue:
+amber + slow "rest" beeps. Triple tap (standing) = re-calibrate.
+
+**Tuning live** (Serial Monitor, key + Enter): `+`/`-` strike threshold (steps
+not counted → lower it; extra steps → raise it), `]`/`[` impact threshold,
+`r` re-calibrate, `x` reset to normal, `v` status line on/off, `p` settings.
+Defaults: strike 1.8 g at the tip, impact 2.5 g at the handle, flat > 60°.
+Set `BUZZER_PITCH` at the top of the sketch to the loudest pitch.
+
+The baseline is not saved yet: it's re-learned after each power-on.
 
 ## Pin map
 

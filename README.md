@@ -37,6 +37,7 @@ Critical path: **mount → record → gait analysis**. Outputs can happen in par
 | `firmware/i2c_scan/` | Lists I2C devices (wiring check) |
 | `firmware/imu_logger/` | Streams both IMUs + grip (pressed, gesture, pressure) as CSV at 100 Hz |
 | `firmware/touch_test/` | Grip (FSR) test: pressure readings, gestures, hold test |
+| `firmware/walkassist/` | **Main demo firmware**: brain in `cane_brain.h` (steps, baseline, score, fall / drop states) |
 | `firmware/output_test/` | Every LED colour and buzzer pattern, plus a demo of each cane situation |
 | `firmware/README.md` | Pin map, wiring, how to run the sketches |
 | `tools/arduino.sh` | Compile / upload / monitor (used by the VS Code tasks) |
@@ -260,7 +261,9 @@ Uses the FSR grip sensor (1.4), which reports a continuous grip. Grip pressure c
 
 ## Phase 9 — Integration, testing, tuning
 
-- [ ] One firmware with logger mode and live mode (serial command or compile flag).
+- [x] Main demo firmware `walkassist` + `cane_brain.h`: steps from tip strikes, 30 s demo calibration, risk score (stride variability + stride time vs. baseline), green / amber (rhythm ticks or rest) / red, fall countdown + alarm, dropped-cane locator, parked, re-grip wait, gestures. Whole demo script checked in a laptop simulation (18 checks), and 2 min of noisy normal walking stays green.
+- [ ] Tune the strike / impact thresholds on the real cane (`+`/`-`, `]`/`[` in the Serial Monitor).
+- [ ] Logger mode is a separate sketch (`imu_logger`).
 - [ ] Run the full demo script 5+ times in a row without re-flashing.
 - [ ] 10 min of normal walking → no warnings (false-alarm check).
 - [ ] Carry the cane, drop it, lean it on a wall → never scored as walking, never a fall alarm.

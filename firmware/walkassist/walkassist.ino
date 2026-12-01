@@ -1,0 +1,220 @@
+// WALKASSIST - main firmware (demo version).
+//
+// Reads both IMUs (handle LSM6DS3, tip MPU-6050) and the grip FSR at 100 Hz, and
+// runs the cane's brain (cane_brain.h): step detection, personal baseline, risk
+// score, fall / dropped-cane detection. Output: RGB LED + passive buzzer.
+//
+// Wiring: docs/circuit.svg. Settings for our hardware are just below.
+//
+// ---- Demo script ----
+//  0. Power on with the cane STILL and UPRIGHT for 2 s (gyro offset). LED blue.
+//  1. Grip and walk normally: LED blinks blue while it learns your rhythm
+//     (DEMO_CALIBRATE_MS, 30 s). Double beep + green = done; DOUBLE TAP to accept.
+//  2. Walk unsteadily (irregular rhythm): LED amber + soft ticks at your own cadence.
+//  3. Keep walking badly: after ~8 s at a high score, LED red + stop-and-rest beeps.
+//     Double tap = "I'm OK" (resets the score).
+//  4. Let go of the cane so it falls: locator chirps + white blinking. Grip to stop.
+//  5. Lay the cane down while still gripping it: fall countdown (beeps speed up,
+//     red flashing). Double tap cancels; otherwise after 15 s: alarm.
+//     (After 4 or 5, stand the cane upright for a second to re-arm.)
+//
+// ---- Serial Monitor (115200) commands, type a key + Enter ----
+//   v  status line every second on/off     r  re-calibrate      x  reset to normal
+//   +  /  -  strike threshold up / down (if steps are missed: lower it)
+//   ]  /  [  impact threshold up / down    p  print settings     ?  help
+// Events (calibrated, level changes, falls, drops...) always print.
+
+#include <Wire.h>
+#include <cane_imu.h>
+#include <cane_touch.h>
+#include <cane_output.h>
+#include <cane_brain.h>
+
+// ---- hardware / demo settings ----
+const uint8_t GRIP_PIN = A0;
+const uint8_t BUZZER_PIN = 4, LED_R = 5, LED_G = 6, LED_B = 9;
+const bool COMMON_ANODE = true;        // our RGB LED
+const bool PASSIVE_BUZZER = true;      // our buzzer
+const uint16_t BUZZER_PITCH = 2700;    // set to the loudest pitch (output_test [ ])
+const uint32_t DEMO_CALIBRATE_MS = 30000;  // real use: 300000 (5 min)
+
+const uint32_t SAMPLE_PERIOD_US = 10000;   // 100 Hz
+const uint32_t I2C_CLOCK_HZ = 100000;
+const uint8_t TIP_FAILS_BEFORE_LOST = 10;
+const uint32_t TIP_RETRY_MS = 1000;
+
+Lsm6ds3 handleImu;
+Mpu6050 tipImu;
+TouchSensor grip;
+CaneOutput out;
+CaneBrain brain;
+
+bool handleOk = false, tipOk = false;
+float handleBias[3] = {0, 0, 0}, tipBias[3] = {0, 0, 0};
+uint32_t nextSampleUs = 0, lastTipRetryMs = 0, nextStatusMs = 0;
+uint8_t tipFailsInRow = 0;
+Gesture pendingGesture = GESTURE_NONE;
+bool verbose = true;
+
+void logEvent(const char* m) {
+  Serial.print("# ");
+  Serial.print(millis() / 1000.0, 1);
+  Serial.print(" s  ");
+  Serial.println(m);
+}
+
+// ------------------------------------------------------------------ setup --
+void setup() {
+  Serial.begin(115200);
+  uint32_t start = millis();
+  while (!Serial && millis() - start < 3000) {}   // don't hang on battery
+
+  Wire.begin();
+  Wire.setClock(I2C_CLOCK_HZ);
+  grip.begin(GRIP_PIN);
+  out.begin(BUZZER_PIN, LED_R, LED_G, LED_B, COMMON_ANODE, PASSIVE_BUZZER);
+  out.setPitch(BUZZER_PITCH);
+
+  handleOk = handleImu.begin();
+  tipOk = tipImu.begin();
+  Serial.println("WALKASSIST demo firmware");
+  Serial.print("handle IMU: "); Serial.println(handleOk ? "OK" : "NOT FOUND");
+  Serial.print("tip IMU:    "); Serial.println(tipOk ? "OK" : "NOT FOUND (steps from the handle IMU)");
+
+  out.setLight(Light::WHITE);
+  out.update();
+  calibrateGyroBias();
+
+  brain.log = logEvent;
+  brain.cfg.calibrateMs = DEMO_CALIBRATE_MS;
+  brain.begin(&out, millis());
+  printHelp();
+  nextSampleUs = micros();
+}
+
+// ------------------------------------------------------------------- loop --
+void loop() {
+  handleSerialCommands();
+
+  // Grip and gestures every pass (tap timing); LED + buzzer every pass (smooth sound).
+  Gesture g = grip.update();
+  if (g != GESTURE_NONE) {
+    pendingGesture = g;
+    logEvent(g == GESTURE_DOUBLE_TAP ? "gesture: double tap" : "gesture: triple tap");
+  }
+  out.update();
+
+  if ((int32_t)(micros() - nextSampleUs) < 0) return;
+  nextSampleUs += SAMPLE_PERIOD_US;
+  if ((int32_t)(micros() - nextSampleUs) > (int32_t)SAMPLE_PERIOD_US) nextSampleUs = micros() + SAMPLE_PERIOD_US;
+  uint32_t now = millis();
+
+  ImuSample h = {0, 0, 0, 0, 0, 0}, t = {0, 0, 0, 0, 0, 0};
+  bool hRead = handleOk && handleImu.read(h);
+  bool tRead = tipOk && tipImu.read(t);
+  trackTipHealth(tRead);
+  if (hRead) removeBias(h, handleBias);
+  if (tRead) removeBias(t, tipBias);
+
+  brain.update(now, h, hRead, t, tRead, grip.touched(), pendingGesture);
+  pendingGesture = GESTURE_NONE;
+
+  if (verbose && (int32_t)(now - nextStatusMs) >= 0) {
+    printStatus();
+    nextStatusMs = now + 1000;
+  }
+}
+
+// ----------------------------------------------------------------- status --
+void printStatus() {
+  Serial.print(stateName(brain.state()));
+  if (brain.state() == CaneState::ACTIVE) {
+    Serial.print(" | "); Serial.print(levelName(brain.level()));
+    Serial.print(" | score "); Serial.print(brain.score(), 0);
+  }
+  if (brain.state() == CaneState::CALIBRATING) {
+    Serial.print(" | "); Serial.print(brain.calSteps()); Serial.print(" strides");
+  }
+  Serial.print(" | "); Serial.print(brain.walking() ? "walking" : "not walking");
+  Serial.print(" | steps "); Serial.print(brain.steps());
+  Serial.print(" | stride "); Serial.print(brain.strideMs(), 0);
+  Serial.print(" ms cv "); Serial.print(brain.strideCv(), 2);
+  if (brain.hasBaseline()) {
+    Serial.print(" (base "); Serial.print(brain.baseStrideMs(), 0);
+    Serial.print(" ms cv "); Serial.print(brain.baseCv(), 2); Serial.print(")");
+  }
+  Serial.print(" | tilt "); Serial.print(brain.tiltDeg(), 0);
+  Serial.print(" | grip "); Serial.print(grip.pressure());
+  Serial.print(grip.touched() ? " held" : " free");
+  Serial.print(" | tip "); Serial.println(tipOk ? "ok" : "MISSING");
+}
+
+void printSettings() {
+  Serial.print("# strike threshold "); Serial.print(brain.cfg.strikeG, 2);
+  Serial.print(" g, impact threshold "); Serial.print(brain.cfg.impactG, 2);
+  Serial.print(" g, flat > "); Serial.print(brain.cfg.flatDeg, 0);
+  Serial.print(" deg, calibration "); Serial.print(brain.cfg.calibrateMs / 1000);
+  Serial.print(" s, grip threshold "); Serial.print(TouchSensor::PRESS_THRESHOLD);
+  Serial.print(", buzzer pitch "); Serial.println(BUZZER_PITCH);
+}
+
+void printHelp() {
+  Serial.println("# commands: v status on/off, r re-calibrate, x reset, +/- strike threshold,");
+  Serial.println("#           ]/[ impact threshold, p settings, ? help");
+  printSettings();
+}
+
+void handleSerialCommands() {
+  while (Serial.available()) {
+    char c = Serial.read();
+    uint32_t now = millis();
+    switch (c) {
+      case 'v': verbose = !verbose; break;
+      case 'r': brain.recalibrate(now); break;
+      case 'x': brain.reset(now); logEvent("reset"); break;
+      case '+': brain.cfg.strikeG += 0.1f; printSettings(); break;
+      case '-': if (brain.cfg.strikeG > 1.3f) brain.cfg.strikeG -= 0.1f; printSettings(); break;
+      case ']': brain.cfg.impactG += 0.25f; printSettings(); break;
+      case '[': if (brain.cfg.impactG > 1.5f) brain.cfg.impactG -= 0.25f; printSettings(); break;
+      case 'p': printSettings(); break;
+      case '?': printHelp(); break;
+      default: break;
+    }
+  }
+}
+
+// ------------------------------------------------------- IMU housekeeping --
+void trackTipHealth(bool tRead) {
+  if (tipOk) {
+    if (tRead) tipFailsInRow = 0;
+    else if (++tipFailsInRow >= TIP_FAILS_BEFORE_LOST) {
+      tipOk = false;
+      logEvent("tip IMU lost: using the handle IMU for steps, retrying");
+    }
+  } else if (millis() - lastTipRetryMs > TIP_RETRY_MS) {
+    lastTipRetryMs = millis();
+    if (tipImu.begin()) { tipOk = true; tipFailsInRow = 0; logEvent("tip IMU reconnected"); }
+  }
+}
+
+// Average 2 s of still readings to remove each gyro's resting offset.
+void calibrateGyroBias() {
+  Serial.println("# keep the cane still for 2 s...");
+  float hs[3] = {0, 0, 0}, ts[3] = {0, 0, 0};
+  int hn = 0, tn = 0;
+  for (int i = 0; i < 200; i++) {
+    ImuSample s;
+    if (handleOk && handleImu.read(s)) { hs[0] += s.gx; hs[1] += s.gy; hs[2] += s.gz; hn++; }
+    if (tipOk && tipImu.read(s)) { ts[0] += s.gx; ts[1] += s.gy; ts[2] += s.gz; tn++; }
+    out.update();
+    delay(10);
+  }
+  for (int k = 0; k < 3; k++) {
+    if (hn) handleBias[k] = hs[k] / hn;
+    if (tn) tipBias[k] = ts[k] / tn;
+  }
+}
+
+void removeBias(ImuSample& s, const float b[3]) {
+  s.gx -= b[0]; s.gy -= b[1]; s.gz -= b[2];
+}
