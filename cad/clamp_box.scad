@@ -52,8 +52,12 @@ pcb_l = 50;            // length (along the shaft): board cut down to 50 mm
 pcb_t = 1.6;
 board_gap = 3;         // foam tape under the board (keeps solder joints off the floor)
 parts_h = 10;          // tallest part above the board (Nano soldered on its pins)  ESTIMATE
-usb_above_pcb = 5.5;   // Nano USB port centre, height above the perf board top  ESTIMATE
-usb_x = 0;             // USB port centre, sideways offset from box centre
+extra_top = 10;        // extra room above the board, at the top end, for wires (mm)
+usb_from_floor = 14;   // USB opening centre, height above the inside floor (Nano on the
+                       // mini breadboard: measure from the floor to the middle of the port)
+usb_w = 12;            // USB opening width (across the box)
+usb_h = 7;             // USB opening height (toward the lid)
+usb_x = 0;             // USB opening centre, sideways offset from box centre
 
 /* [Measure: battery] */
 // The 9 V battery lies flat (fat side down) across the bottom of the box: its length
@@ -63,6 +67,7 @@ batt_w = 26.5;         // width (along the cane)
 batt_t = 17.5;         // thickness (up from the floor): sets the box depth
 batt_clip = 0;         // extra length if the snap clip sticks out past the battery's end
                        // (0: the battery fits across the 52 mm inside as in the test print)
+divider_h = 7;         // height of the wall between the battery bay and the electronics
 
 /* [Measure: LED, buzzer, wires] */
 led_face = "top";      // [lid, top]
@@ -85,7 +90,7 @@ lid_t = 2.4;           // lid thickness
 dovetail_angle = 30;   // lid edge slope, degrees from straight up (<= 45 prints without supports)
 slide_clear = 0.3;     // sideways gap per edge in the groove: bigger = looser slide
 detent_h = 0.5;        // how far the click bump sticks out: 0 = no click
-min_inner_d = 20;      // inside depth (floor to lid) is at least this, for extra headroom
+min_inner_d = 23;      // inside depth (floor to lid) is at least this, for extra headroom
 
 $fn = 72;
 
@@ -101,10 +106,9 @@ slide_depth = lid_t * tan(dovetail_angle);    // groove depth into each side wal
                                               // front opening stays the full inside width
 side_wall = wall + slide_depth;               // side walls hold the lid grooves
 inner_w   = max(pcb_w, batt_l + batt_clip) + 2;
-inner_h   = batt_w + 0.5 + divider_t + 1 + pcb_l + 1;
+inner_h   = batt_w + 0.5 + divider_t + 1 + pcb_l + 1 + extra_top;
 inner_d   = max(max(board_gap + pcb_t + parts_h,                    // tallest part on the board
-                    batt_t,                                         // battery lying flat
-                    board_gap + pcb_t + usb_above_pcb + 4.5)        // USB plug
+                    batt_t)                                         // battery lying flat
                 + 1,                                                // clearance
                 min_inner_d);                                       // usable depth under the lid
 outer_w   = inner_w + 2 * side_wall;
@@ -116,7 +120,6 @@ front_y   = lid_y0 + lid_t;                   // front face of the box (lid sits
 cradle_hw = slot_x_out + 2.5;                 // cradle half-width where it meets the shaft
 batt_z1   = wall + batt_w + 0.5;              // top of the battery bay (divider starts here)
 pcb_z0    = batt_z1 + divider_t + 1;          // perf board bottom edge
-usb_y     = in_y0 + board_gap + pcb_t + usb_above_pcb;
 tie_zs    = tie_count == 2 ? [tie_margin, outer_h - tie_margin]
                            : [tie_margin, outer_h / 2, outer_h - tie_margin];
 slide_test_z = outer_h - 22;                  // where the slide test pieces start
@@ -127,6 +130,9 @@ echo(str("Cradle fits a ", shaft_d, " mm shaft + ", liner_t, " mm liner (bore ",
          " mm); slots take ", tie_w, " x ", tie_t, " mm zip ties"));
 echo(str("Floor under each tie groove, above the shaft: ", in_y0 - groove_d - bore_r, " mm"));
 echo(str("Battery top to lid: ", inner_d - batt_t, " mm"));
+echo(str("USB opening: ", usb_w, " x ", usb_h, " mm, from ", usb_from_floor - usb_h / 2, " to ",
+         usb_from_floor + usb_h / 2, " mm above the floor (lid at ", inner_d, " mm)"));
+assert(usb_from_floor + usb_h / 2 <= inner_d - 0.5, "USB opening runs into the lid track");
 echo(str("Tallest part allowed on the perf board: ", inner_d - board_gap - pcb_t, " mm"));
 
 // ------------------------------------------------------------------- helpers --
@@ -178,8 +184,9 @@ module box() {
     // zip-tie slots + floor grooves
     for (zc = tie_zs) tie_path(zc);
 
-    // top end: USB port, grip wires, LED (optional)
-    translate([usb_x - 6.5, usb_y - 4.5, outer_h - wall - 1]) cube([13, 9, wall + 2]);
+    // top end: USB opening, grip wires, LED (optional)
+    translate([usb_x - usb_w / 2, in_y0 + usb_from_floor - usb_h / 2, outer_h - wall - 1])
+      cube([usb_w, usb_h, wall + 2]);
     translate([grip_wire_x, in_y0 + inner_d * 0.55, outer_h - wall - 1])
       cylinder(d = wire_hole_d, h = wall + 2);
     if (led_face == "top")
@@ -191,7 +198,7 @@ module box() {
   // (no perf board standoffs: the board sits on foam tape on the floor)
 
   // divider between battery bay and electronics
-  translate([-inner_w / 2, in_y0 - 0.01, batt_z1]) cube([inner_w, batt_t * 0.6, divider_t]);
+  translate([-inner_w / 2, in_y0 - 0.01, batt_z1]) cube([inner_w, divider_h, divider_t]);
 }
 
 // ---------------------------------------------------------------------- lid --
