@@ -93,7 +93,7 @@ Pulse sensor, TMP36 temperature sensor, APDS-9960, sound impact sensor, ADXL335,
 - [x] VS Code tasks: Compile / Upload / Monitor (`tools/arduino.sh`, `.vscode/`).
 - [x] Git repo for firmware + tools.
 - [x] IMU drivers written directly against the registers, so no IMU libraries are needed.
-- [ ] Later: `WiFiNINA` (phone page), `FlashStorage` (baseline).
+- [x] `WiFiNINA` (phone page, installed). Later: `FlashStorage` (baseline).
 
 ### 1.2 Handle IMU (onboard LSM6DS3)
 - [x] Read accel + gyro at 100 Hz (±8 g, ±500 °/s). Reads ~1.01 g at rest.
@@ -251,14 +251,18 @@ Uses the FSR grip sensor (1.4), which reports a continuous grip. Grip pressure c
 
 ## Phase 8 — Phone status page over WiFi
 
-- [ ] Nano starts a WiFi access point (`WiFi.beginAP("WALKASSIST", "<password>")`); phone joins it and opens `http://192.168.4.1`.
-- [ ] Tiny web server on the Nano (`WiFiServer`) returns one HTML page that auto-refreshes every 2 s:
+Written: `firmware/walkassist/phone.ino` + `phone_page.h`, switched by `PHONE_PAGE` in `walkassist.ino`. See firmware/README.md, "Phone page".
+
+- [x] Nano starts a WiFi access point (`WALKASSIST` / `walkassist`); phone joins it and opens `http://192.168.4.1`.
+- [x] Tiny web server on the Nano returns one self-contained page that polls a JSON status twice a second:
   - Current state and risk score (color-coded, with words, not color only)
-  - This walk: duration, cadence, stride variability, number of near-falls / slips
-  - Big **FALL ALERT** banner when `FALL_ALARM` is active; **WARNING** banner for sustained red
-- [ ] Server handling must be non-blocking so it never delays sensing.
-- [ ] If WiFi fails, the cane still works the same (nothing safety-related depends on it).
-- [ ] Fallback if WiFi is a problem: the same summary over USB Serial on a laptop.
+  - Walk stats vs. the baseline, a 2-minute score chart, the event list
+  - Full-screen **fall countdown / FALL ALARM** alert with an I'm OK button
+  - Buttons: I'm OK, re-calibrate, reset, step / impact thresholds
+- [x] One request at a time, at most every 25 ms, so sensing only skips a sample now and then (`p` prints the slowest request).
+- [x] If WiFi fails, the cane still works the same (nothing safety-related depends on it); `PHONE_PAGE = false` turns it off.
+- [ ] Test on the iPhone with the cane: page loads, updates while walking, steps still counted correctly with the page open.
+- [x] Fallback if WiFi is a problem: the same summary over USB Serial on a laptop.
 
 ---
 

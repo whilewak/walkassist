@@ -8,7 +8,7 @@ that folder to the compiler. In the Arduino IDE, copy or symlink
 
 | Sketch | What it does |
 |---|---|
-| **`walkassist/`** | **Main firmware for the demo**: steps, personal baseline, risk score, fall / dropped-cane detection, LED + buzzer. See "Running the demo" below. |
+| **`walkassist/`** | **Main firmware for the demo**: steps, personal baseline, risk score, fall / dropped-cane detection, LED + buzzer. Includes the optional **phone page** over WiFi (`phone.ino`). See "Running the demo" below. |
 | **`system_test/`** | **Whole-system check with everything wired up**: I2C, both IMUs (corrects a resting g-force offset up to 0.35 g, as walkassist does), FSR idle / squeeze / double tap, LED colours, buzzer, a tip strike and lying flat, then a PASS/FAIL summary and a live mode. Follow the prompts in the Serial Monitor. |
 | `i2c_scan/` | Lists every I2C device. Run this first to check the wiring. |
 | `touch_test/` | Grip sensor (FSR) test: pressure readings, gestures, and the 2-minute hold test. |
@@ -47,6 +47,35 @@ Defaults: strike 1.8 g at the tip, impact 2.5 g at the handle, flat > 60°.
 Set `BUZZER_PITCH` at the top of the sketch to the loudest pitch.
 
 The baseline is not saved yet: it's re-learned after each power-on.
+
+### Phone page (`phone.ino`, `phone_page.h`)
+
+With `PHONE_PAGE = true` (top of `walkassist.ino`) the cane makes its own WiFi
+network. On the iPhone: **Settings → WiFi → `WALKASSIST`**, password
+**`walkassist`**, then open **http://192.168.4.1** in Safari. iOS may say "No
+Internet Connection": that's expected, stay connected. The startup lines show
+whether WiFi started.
+
+The page polls the cane twice a second and shows:
+- a big status card (state, green / amber / red, the score) in words and colour
+- walk stats: steps, stride time and rhythm variability vs. your baseline, tilt,
+  grip, fatigue / stumbles, tip sensor
+- the risk score over the last 2 minutes, with the amber and red lines
+- the event list (level changes, drops, falls, phone commands)
+- a full-screen red alert during the fall countdown (seconds left) and alarm
+- buttons: **I'm OK** (= double tap), re-calibrate, reset, step and impact
+  thresholds (same as the Serial keys). "Turn on alert sound" makes the phone
+  beep during a fall alert too (iPhones can't vibrate from a web page).
+
+Notes:
+- WiFi uses noticeably more battery (roughly 80-100 mA more): expect a few hours
+  from a 9 V instead of ~20.
+- Each request pauses sensing for a few ms (`p` prints the slowest one). If steps
+  get missed with the page open, close the page or set `PHONE_PAGE = false`.
+- Nothing safety-related depends on the page: the LED and buzzer work the same
+  without it.
+- Preview / edit the page on a laptop with fake data:
+  `python3 tools/phone_preview.py`, then open http://localhost:8119.
 
 ## Pin map
 

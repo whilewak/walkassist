@@ -22,21 +22,33 @@
 //   v  status line every second on/off     r  re-calibrate      x  reset to normal
 //   +  /  -  strike threshold up / down (if steps are missed: lower it)
 //   ]  /  [  impact threshold up / down    p  print settings     ?  help
+//   o  "I'm OK" (same as a double tap)
 // Events (calibrated, level changes, falls, drops...) always print.
+//
+// ---- Phone page (phone.ino) ----
+// With PHONE_PAGE = true the cane makes its own WiFi network. On the phone, join
+// PHONE_SSID with PHONE_PASSWORD, then open http://192.168.4.1 in Safari: live
+// status, walk stats, a risk-score chart, events, and the same buttons as above.
+// Set PHONE_PAGE = false if WiFi misbehaves; WiFi also uses more battery.
 
 #include <Wire.h>
 #include <cane_imu.h>
 #include <cane_touch.h>
 #include <cane_output.h>
 #include <cane_brain.h>
+#include <WiFiNINA.h>       // phone page (phone.ino)
+#include "phone_page.h"
 
 // ---- hardware / demo settings ----
 const uint8_t GRIP_PIN = A0;
 const uint8_t BUZZER_PIN = 4, LED_R = 5, LED_G = 6, LED_B = 9;
 const bool COMMON_ANODE = true;        // our RGB LED
 const bool PASSIVE_BUZZER = true;      // our buzzer
-const uint16_t BUZZER_PITCH = 2700;    // set to the loudest pitch (output_test [ ])
+const uint16_t BUZZER_PITCH = 750;    // set to the loudest pitch (output_test [ ])
 const uint32_t DEMO_CALIBRATE_MS = 30000;  // real use: 300000 (5 min)
+const bool PHONE_PAGE = true;              // false: WiFi off, no phone page
+const char* const PHONE_SSID = "WALKASSIST";
+const char* const PHONE_PASSWORD = "walkassist";   // at least 8 characters
 
 const uint32_t SAMPLE_PERIOD_US = 10000;   // 100 Hz
 const uint32_t I2C_CLOCK_HZ = 100000;
@@ -62,6 +74,7 @@ void logEvent(const char* m) {
   Serial.print(millis() / 1000.0, 1);
   Serial.print(" s  ");
   Serial.println(m);
+  phoneEvent(m);
 }
 
 // ------------------------------------------------------------------ setup --
@@ -89,6 +102,7 @@ void setup() {
   brain.log = logEvent;
   brain.cfg.calibrateMs = DEMO_CALIBRATE_MS;
   brain.begin(&out, millis());
+  phoneBegin();
   printHelp();
   nextSampleUs = micros();
 }
@@ -96,6 +110,7 @@ void setup() {
 // ------------------------------------------------------------------- loop --
 void loop() {
   handleSerialCommands();
+  phoneUpdate();
 
   // Grip and gestures every pass (tap timing); LED + buzzer every pass (smooth sound).
   Gesture g = grip.update();
@@ -159,31 +174,37 @@ void printSettings() {
   Serial.print(", buzzer pitch "); Serial.println(BUZZER_PITCH);
   Serial.print("# g-force offsets removed: handle "); Serial.print(handleFix.offsetG, 2);
   Serial.print(" g, tip "); Serial.print(tipFix.offsetG, 2); Serial.println(" g");
+  phonePrintStatus();
 }
 
 void printHelp() {
   Serial.println("# commands: v status on/off, r re-calibrate, x reset, +/- strike threshold,");
-  Serial.println("#           ]/[ impact threshold, p settings, ? help");
+  Serial.println("#           ]/[ impact threshold, o I'm OK, p settings, ? help");
   printSettings();
 }
 
 void handleSerialCommands() {
-  while (Serial.available()) {
-    char c = Serial.read();
-    uint32_t now = millis();
-    switch (c) {
-      case 'v': verbose = !verbose; break;
-      case 'r': brain.recalibrate(now); break;
-      case 'x': brain.reset(now); logEvent("reset"); break;
-      case '+': brain.cfg.strikeG += 0.1f; printSettings(); break;
-      case '-': if (brain.cfg.strikeG > 1.3f) brain.cfg.strikeG -= 0.1f; printSettings(); break;
-      case ']': brain.cfg.impactG += 0.25f; printSettings(); break;
-      case '[': if (brain.cfg.impactG > 1.5f) brain.cfg.impactG -= 0.25f; printSettings(); break;
-      case 'p': printSettings(); break;
-      case '?': printHelp(); break;
-      default: break;
-    }
+  while (Serial.available()) runCommand(Serial.read(), "serial");
+}
+
+// One command key, from the Serial Monitor or the phone page. Returns false if unknown.
+bool runCommand(char c, const char* from) {
+  uint32_t now = millis();
+  bool fromPhone = from[0] == 'p';
+  switch (c) {
+    case 'v': verbose = !verbose; break;
+    case 'r': brain.recalibrate(now); if (fromPhone) logEvent("phone: re-calibrate"); break;
+    case 'x': brain.reset(now); logEvent(fromPhone ? "phone: reset" : "reset"); break;
+    case 'o': pendingGesture = GESTURE_DOUBLE_TAP; logEvent(fromPhone ? "phone: I'm OK" : "I'm OK"); break;
+    case '+': brain.cfg.strikeG += 0.1f; printSettings(); break;
+    case '-': if (brain.cfg.strikeG > 1.3f) brain.cfg.strikeG -= 0.1f; printSettings(); break;
+    case ']': brain.cfg.impactG += 0.25f; printSettings(); break;
+    case '[': if (brain.cfg.impactG > 1.5f) brain.cfg.impactG -= 0.25f; printSettings(); break;
+    case 'p': printSettings(); break;
+    case '?': printHelp(); break;
+    default: return false;
   }
+  return true;
 }
 
 // ------------------------------------------------------- IMU housekeeping --

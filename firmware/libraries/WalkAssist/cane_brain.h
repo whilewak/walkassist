@@ -161,6 +161,7 @@ class CaneBrain {
   bool fatigue() const { return fatigue_; }
   uint16_t stumbles() const { return stumbles_; }
   uint16_t calSteps() const { return calN_; }
+  uint32_t stateSinceMs() const { return stateAt_; }   // millis() when the current state began
 
  private:
   static float mag3(float x, float y, float z) { return sqrtf(x * x + y * y + z * z); }
