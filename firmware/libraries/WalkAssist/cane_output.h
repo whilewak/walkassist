@@ -7,7 +7,8 @@
 //           so each sound has its own pitch as well as its own timing.
 //           For an ACTIVE buzzer (beeps by itself on DC) pass passiveBuzzer = false:
 //           D4 then just switches it on and off.
-//   RGB LED: D5 (red), D6 (green), D9 (blue), each through 220 Ohm.
+//   RGB LED: D5 (red), D6 (green), D9 (blue), each through 220 Ohm. Blue is not
+//   used: on a 3.3 V common anode it barely lights, so every light is red + green.
 //           Ours is COMMON ANODE: common (longest) leg -> 3V3, and a colour lights
 //           when its pin goes LOW. begin() assumes this by default; pass
 //           commonAnode = false for a common-cathode LED (common leg -> GND).
@@ -32,8 +33,8 @@
 // frequency found with passive_buzzer_test.
 // Lights:
 //   GREEN stable, AMBER rising risk, RED high risk, AMBER_FLASH / RED_FLASH
-//   warnings, LOCATE blinking white ("find me"), WHITE (used for short flashes),
-//   BLUE waiting to calibrate, BLUE_BLINK calibrating.
+//   warnings, LOCATE blinking yellow ("find me"), YELLOW (used for short flashes),
+//   GREEN_PULSE waiting to calibrate (short blip every 2 s), GREEN_BLINK calibrating.
 
 #pragma once
 #include <Arduino.h>
@@ -43,7 +44,7 @@ enum class Beep : uint8_t {
 };
 
 enum class Light : uint8_t {
-  OFF, GREEN, AMBER, RED, AMBER_FLASH, RED_FLASH, LOCATE, WHITE, BLUE, BLUE_BLINK
+  OFF, GREEN, AMBER, RED, AMBER_FLASH, RED_FLASH, LOCATE, YELLOW, GREEN_PULSE, GREEN_BLINK
 };
 
 inline const char* beepName(Beep b) {
@@ -71,10 +72,10 @@ inline const char* lightName(Light l) {
     case Light::RED: return "red";
     case Light::AMBER_FLASH: return "amber flashing";
     case Light::RED_FLASH: return "red flashing";
-    case Light::LOCATE: return "white blinking";
-    case Light::WHITE: return "white";
-    case Light::BLUE: return "blue";
-    case Light::BLUE_BLINK: return "blue blinking";
+    case Light::LOCATE: return "yellow blinking";
+    case Light::YELLOW: return "yellow";
+    case Light::GREEN_PULSE: return "green blip every 2 s";
+    case Light::GREEN_BLINK: return "green blinking";
   }
   return "?";
 }
@@ -284,12 +285,12 @@ class CaneOutput {
       case Light::GREEN: writeColor(0, 255, 0); break;
       case Light::AMBER: writeColor(255, 80, 0); break;
       case Light::RED: writeColor(255, 0, 0); break;
-      case Light::WHITE: writeColor(255, 255, 255); break;
+      case Light::YELLOW: writeColor(255, 255, 0); break;
       case Light::AMBER_FLASH: blink(since, 150, 150, 255, 80, 0); break;
       case Light::RED_FLASH: blink(since, 250, 250, 255, 0, 0); break;
-      case Light::LOCATE: blink(since, 150, 850, 255, 255, 255); break;
-      case Light::BLUE: writeColor(0, 0, 255); break;
-      case Light::BLUE_BLINK: blink(since, 500, 500, 0, 0, 255); break;
+      case Light::LOCATE: blink(since, 150, 850, 255, 255, 0); break;
+      case Light::GREEN_PULSE: blink(since, 100, 1900, 0, 255, 0); break;
+      case Light::GREEN_BLINK: blink(since, 500, 500, 0, 255, 0); break;
     }
   }
 

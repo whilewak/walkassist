@@ -3,7 +3,7 @@
 // Wiring (see docs/circuit.svg):
 //   Buzzer driver: D4 -> 1 kOhm -> S8050 (NPN) base, buzzer + -> 3V3 (top-row strip),
 //                  buzzer - -> collector, emitter -> GND.
-//   RGB LED (common anode): D5 red, D6 green, D9 blue (220 Ohm each),
+//   RGB LED (common anode): D5 red, D6 green, D9 blue (220 Ohm each; blue unused),
 //                  common (longest) leg -> 3V3 (top-row strip).
 //   Common-cathode LED instead? Set COMMON_ANODE to false and put its common leg on GND.
 //   Our buzzer is PASSIVE (each sound has its own pitch). Active buzzer instead?
@@ -22,7 +22,7 @@
 //           the loudest setting, then put that in BUZZER_PITCH.
 //
 //   Lights:  g green   a amber   r red   A amber flashing   R red flashing
-//            l locate (white blinking)   w white flash (one-shot)   o off
+//            l locate (yellow blinking)  y yellow flash (one-shot)   o off
 //
 // The pattern player never blocks: the orange LED (pin 13) blinks steadily the
 // whole time to show loop() keeps running.
@@ -51,7 +51,7 @@ void printMenu() {
   Serial.println("Sounds: 1 ack, 2 confirm, 3 slip, 4 near-fall (one-shots);");
   Serial.println("        5 rest, 6 stop-and-rest, 7 locator, 8 countdown, 9 alarm, t rhythm, +/- speed");
   Serial.println("        [ / ] pitch down / up (passive buzzer)");
-  Serial.println("Lights: g green, a amber, r red, A amber flash, R red flash, l locate, w white flash, o off");
+  Serial.println("Lights: g green, a amber, r red, A amber flash, R red flash, l locate, y yellow flash, o off");
 }
 
 // One step of the demo = one row of the plan's "conclusions -> responses" table.
@@ -60,9 +60,9 @@ void runDemoStep(uint8_t i, uint32_t now) {
   switch (i) {
     case 0: Serial.println("demo: stable -> green, silent");
             out.setLight(Light::GREEN, now); break;
-    case 1: Serial.println("demo: gesture -> ack chirp + white flash, back to green");
+    case 1: Serial.println("demo: gesture -> ack chirp + yellow flash, back to green");
             out.setLight(Light::GREEN, now); out.playBeep(Beep::ACK, now);
-            out.flashLight(Light::WHITE, 150, now); break;
+            out.flashLight(Light::YELLOW, 150, now); break;
     case 2: Serial.println("demo: calibration done -> double beep + green flash");
             out.setLight(Light::GREEN, now); out.playBeep(Beep::CONFIRM, now); break;
     case 3: Serial.println("demo: unsteady gait -> amber + rhythm ticks (900 ms)");
@@ -76,7 +76,7 @@ void runDemoStep(uint8_t i, uint32_t now) {
             out.setLight(Light::AMBER_FLASH, now); out.playBeep(Beep::NEAR_FALL, now); break;
     case 7: Serial.println("demo: high risk -> red + stop-and-rest beeps");
             out.setLight(Light::RED, now); out.setBeep(Beep::STOP_REST, now); break;
-    case 8: Serial.println("demo: dropped cane -> locator chirps + white blinking");
+    case 8: Serial.println("demo: dropped cane -> locator chirps + yellow blinking");
             out.setLight(Light::LOCATE, now); out.setBeep(Beep::LOCATOR, now); break;
     case 9: Serial.println("demo: fall -> red flashing + countdown (beeps speed up)");
             out.setLight(Light::RED_FLASH, now); out.setBeep(Beep::COUNTDOWN, now); break;
@@ -116,7 +116,7 @@ void handleKey(char c, uint32_t now) {
     case 'A': out.setLight(Light::AMBER_FLASH, now); break;
     case 'R': out.setLight(Light::RED_FLASH, now); break;
     case 'l': out.setLight(Light::LOCATE, now); break;
-    case 'w': out.flashLight(Light::WHITE, 200, now); break;
+    case 'y': out.flashLight(Light::YELLOW, 200, now); break;
     case 'o': out.setLight(Light::OFF, now); break;
     default: Serial.print("unknown key: "); Serial.println(c); printMenu(); return;
   }

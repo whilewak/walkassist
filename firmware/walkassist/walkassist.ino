@@ -7,13 +7,13 @@
 // Wiring: docs/circuit.svg. Settings for our hardware are just below.
 //
 // ---- Demo script ----
-//  0. Power on with the cane STILL and UPRIGHT for 2 s (gyro offset). LED blue.
-//  1. Grip and walk normally: LED blinks blue while it learns your rhythm
-//     (DEMO_CALIBRATE_MS, 30 s). Double beep + green = done; DOUBLE TAP to accept.
+//  0. Power on with the cane STILL and UPRIGHT for 2 s (gyro offsets + the tip's g-force offset). LED: a green blip every 2 s.
+//  1. Grip and walk normally: LED blinks green while it learns your rhythm
+//     (DEMO_CALIBRATE_MS, 30 s). Double beep + steady green = done; DOUBLE TAP to accept.
 //  2. Walk unsteadily (irregular rhythm): LED amber + soft ticks at your own cadence.
 //  3. Keep walking badly: after ~8 s at a high score, LED red + stop-and-rest beeps.
 //     Double tap = "I'm OK" (resets the score).
-//  4. Let go of the cane so it falls: locator chirps + white blinking. Grip to stop.
+//  4. Let go of the cane so it falls: locator chirps + yellow blinking. Grip to stop.
 //  5. Lay the cane down while still gripping it: fall countdown (beeps speed up,
 //     red flashing). Double tap cancels; otherwise after 15 s: alarm.
 //     (After 4 or 5, stand the cane upright for a second to re-arm.)
@@ -51,6 +51,7 @@ CaneBrain brain;
 
 bool handleOk = false, tipOk = false;
 float handleBias[3] = {0, 0, 0}, tipBias[3] = {0, 0, 0};
+AccelOffsetFix handleFix, tipFix;   // resting g-force error, measured at boot
 uint32_t nextSampleUs = 0, lastTipRetryMs = 0, nextStatusMs = 0;
 uint8_t tipFailsInRow = 0;
 Gesture pendingGesture = GESTURE_NONE;
@@ -81,7 +82,7 @@ void setup() {
   Serial.print("handle IMU: "); Serial.println(handleOk ? "OK" : "NOT FOUND");
   Serial.print("tip IMU:    "); Serial.println(tipOk ? "OK" : "NOT FOUND (steps from the handle IMU)");
 
-  out.setLight(Light::WHITE);
+  out.setLight(Light::YELLOW);
   out.update();
   calibrateGyroBias();
 
@@ -113,8 +114,8 @@ void loop() {
   bool hRead = handleOk && handleImu.read(h);
   bool tRead = tipOk && tipImu.read(t);
   trackTipHealth(tRead);
-  if (hRead) removeBias(h, handleBias);
-  if (tRead) removeBias(t, tipBias);
+  if (hRead) { removeBias(h, handleBias); handleFix.apply(h); }
+  if (tRead) { removeBias(t, tipBias); tipFix.apply(t); }
 
   brain.update(now, h, hRead, t, tRead, grip.touched(), pendingGesture);
   pendingGesture = GESTURE_NONE;
@@ -156,6 +157,8 @@ void printSettings() {
   Serial.print(" deg, calibration "); Serial.print(brain.cfg.calibrateMs / 1000);
   Serial.print(" s, grip threshold "); Serial.print(TouchSensor::PRESS_THRESHOLD);
   Serial.print(", buzzer pitch "); Serial.println(BUZZER_PITCH);
+  Serial.print("# g-force offsets removed: handle "); Serial.print(handleFix.offsetG, 2);
+  Serial.print(" g, tip "); Serial.print(tipFix.offsetG, 2); Serial.println(" g");
 }
 
 void printHelp() {
@@ -197,21 +200,48 @@ void trackTipHealth(bool tRead) {
   }
 }
 
-// Average 2 s of still readings to remove each gyro's resting offset.
+// Average 2 s of still readings to remove each gyro's resting offset, and each
+// accelerometer's resting g-force error (cheap MPU-6050s often read ~1.2 g at rest).
 void calibrateGyroBias() {
-  Serial.println("# keep the cane still for 2 s...");
-  float hs[3] = {0, 0, 0}, ts[3] = {0, 0, 0};
+  Serial.println("# keep the cane still and upright for 2 s...");
+  float hs[3] = {0, 0, 0}, ts[3] = {0, 0, 0}, hg = 0, tg = 0;
+  float hMax = 0, tMax = 0;        // biggest rotation seen: was it really still?
   int hn = 0, tn = 0;
   for (int i = 0; i < 200; i++) {
     ImuSample s;
-    if (handleOk && handleImu.read(s)) { hs[0] += s.gx; hs[1] += s.gy; hs[2] += s.gz; hn++; }
-    if (tipOk && tipImu.read(s)) { ts[0] += s.gx; ts[1] += s.gy; ts[2] += s.gz; tn++; }
+    if (handleOk && handleImu.read(s)) {
+      hs[0] += s.gx; hs[1] += s.gy; hs[2] += s.gz; hn++;
+      hg += sqrtf(s.ax * s.ax + s.ay * s.ay + s.az * s.az);
+      hMax = max(hMax, max(fabsf(s.gx), max(fabsf(s.gy), fabsf(s.gz))));
+    }
+    if (tipOk && tipImu.read(s)) {
+      ts[0] += s.gx; ts[1] += s.gy; ts[2] += s.gz; tn++;
+      tg += sqrtf(s.ax * s.ax + s.ay * s.ay + s.az * s.az);
+      tMax = max(tMax, max(fabsf(s.gx), max(fabsf(s.gy), fabsf(s.gz))));
+    }
     out.update();
     delay(10);
   }
   for (int k = 0; k < 3; k++) {
     if (hn) handleBias[k] = hs[k] / hn;
     if (tn) tipBias[k] = ts[k] / tn;
+  }
+  // Only trust the g-force offsets if the cane was still (gyro offsets are a few deg/s at most).
+  const float STILL_DPS = 15;
+  if (hn) fixOffset("handle", handleFix, hg / hn, hMax < STILL_DPS);
+  if (tn) fixOffset("tip", tipFix, tg / tn, tMax < STILL_DPS);
+}
+
+void fixOffset(const char* name, AccelOffsetFix& fix, float restG, bool wasStill) {
+  Serial.print("# "); Serial.print(name); Serial.print(" IMU at rest: ");
+  Serial.print(restG, 2); Serial.print(" g");
+  if (!wasStill) {
+    fix.offsetG = 0;
+    Serial.println(" - cane moved, offset NOT corrected (restart with the cane still)");
+  } else if (!fix.begin(restG)) {
+    Serial.println(" - too far from 1 g to be a sensor offset, NOT corrected");
+  } else {
+    Serial.print(" -> removing "); Serial.print(fix.offsetG, 2); Serial.println(" g");
   }
 }
 

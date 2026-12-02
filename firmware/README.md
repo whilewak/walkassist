@@ -9,6 +9,7 @@ that folder to the compiler. In the Arduino IDE, copy or symlink
 | Sketch | What it does |
 |---|---|
 | **`walkassist/`** | **Main firmware for the demo**: steps, personal baseline, risk score, fall / dropped-cane detection, LED + buzzer. See "Running the demo" below. |
+| **`system_test/`** | **Whole-system check with everything wired up**: I2C, both IMUs (corrects a resting g-force offset up to 0.35 g, as walkassist does), FSR idle / squeeze / double tap, LED colours, buzzer, a tip strike and lying flat, then a PASS/FAIL summary and a live mode. Follow the prompts in the Serial Monitor. |
 | `i2c_scan/` | Lists every I2C device. Run this first to check the wiring. |
 | `touch_test/` | Grip sensor (FSR) test: pressure readings, gestures, and the 2-minute hold test. |
 | `led_test/` | Simple RGB LED check: red, green, blue, white, amber, off, 1 s each. |
@@ -27,12 +28,12 @@ baseline, tilt, grip pressure.
 
 | Step | Do | Cane |
 |---|---|---|
-| 0 | Power on with the cane still and upright for 2 s | white, then **blue** |
-| 1 | Grip and walk normally ~30 s | **blue blinking** while learning; then **double beep + green** |
+| 0 | Power on with the cane still and upright for 2 s, **hands off** (it measures the gyro offsets and the tip IMU's g-force offset; the startup lines show how much it removed) | yellow, then a **green blip every 2 s** |
+| 1 | Grip and walk normally ~30 s | **green blinking** while learning; then **double beep + steady green** |
 | | **Double tap** | accepted (chirp); green |
 | 2 | Walk unsteadily (irregular rhythm) | **amber** + soft ticks at your own cadence |
 | 3 | Keep walking badly ~8 s | **red** + stop-and-rest beeps; double tap = "I'm OK" (score reset) |
-| 4 | Let go so the cane falls | **locator chirps + white blinking**; grip to stop |
+| 4 | Let go so the cane falls | **locator chirps + yellow blinking**; grip to stop |
 | 5 | Lay the cane down while gripping it | **fall countdown** (red flashing, beeps speed up); double tap cancels, else **alarm** after 15 s |
 
 After 4 or 5, stand the cane upright for a second before the next drop/fall
@@ -57,7 +58,7 @@ Full schematic: [`docs/circuit.svg`](../docs/circuit.svg). Everything runs at 3.
 | A4 (SDA), A5 (SCL) | MPU-6050 tip IMU | Onboard LSM6DS3 shares this bus (0x6A) |
 | A0 | Round FSR grip sensor | 3V3 → FSR → row 16 → jumper → A0; 10 kΩ from row 16 to GND |
 | D4 | 1 kΩ → S8050 base → **passive** buzzer (tones via `tone()`) | Buzzer + leg to the 3V3 strip (top row, right half), − leg to collector; emitter to GND (right) |
-| D5 / D6 / D9 (PWM) | 220 Ω → RGB LED red / green / blue | **Common anode**: longest leg to the 3V3 strip; a colour lights when its pin is LOW |
+| D5 / D6 / D9 (PWM) | 220 Ω → RGB LED red / green / blue | **Common anode**: longest leg to the 3V3 strip; a colour lights when its pin is LOW. **Blue is not used** (it barely lights from 3.3 V); every light is red + green |
 | Top row, right half | **3V3 strip** (jumper from the 3V3 row) | Feeds the LED common anode and buzzer + (the 3V3 row's own holes are full) |
 | VIN | 9 V battery + | Battery − to GND |
 
@@ -142,8 +143,10 @@ frequency from `passive_buzzer_test`. For an active buzzer, pass
 | `GREEN` | stable |
 | `AMBER` / `AMBER_FLASH` | rising risk / warning |
 | `RED` / `RED_FLASH` | high risk / fall |
-| `LOCATE` (white blinking) | dropped cane: find me |
-| `WHITE` (short flash) | acknowledgement |
+| `LOCATE` (yellow blinking) | dropped cane: find me |
+| `GREEN_PULSE` (blip every 2 s) | waiting to calibrate |
+| `GREEN_BLINK` | calibrating |
+| `YELLOW` (short flash) | acknowledgement |
 
 ```cpp
 #include <cane_output.h>

@@ -284,7 +284,7 @@ class CaneBrain {
   // --------------------------------------------------------- state machine --
   void ack(uint32_t now) {
     out_->playBeep(Beep::ACK, now);
-    out_->flashLight(Light::WHITE, 150, now);
+    out_->flashLight(Light::YELLOW, 150, now);
   }
 
   void decideFallOrDrop(uint32_t now) {
@@ -372,14 +372,14 @@ class CaneBrain {
     stateAt_ = now;
     switch (s) {
       case CaneState::WAIT:
-        out_->setLight(Light::BLUE, now);
+        out_->setLight(Light::GREEN_PULSE, now);
         out_->setBeep(Beep::OFF, now);
         break;
       case CaneState::CALIBRATING:
         calN_ = 0; calSum_ = 0; calSumSq_ = 0;
         refSum_[0] = refSum_[1] = refSum_[2] = 0; refN_ = 0;
         score_ = 0; level_ = RiskLevel::GREEN; hasHigh_ = false;
-        out_->setLight(Light::BLUE_BLINK, now);
+        out_->setLight(Light::GREEN_BLINK, now);
         out_->setBeep(Beep::OFF, now);
         say("calibrating: keep walking normally");
         break;

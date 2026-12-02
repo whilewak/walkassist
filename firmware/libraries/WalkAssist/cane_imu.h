@@ -10,6 +10,7 @@
 #pragma once
 #include <Arduino.h>
 #include <Wire.h>
+#include <math.h>
 
 struct ImuSample {
   float ax, ay, az;  // g
@@ -109,4 +110,33 @@ class Mpu6050 {
  private:
   static constexpr float ACCEL_LSB_PER_G = 4096.0f;  // +-8 g
   static constexpr float GYRO_LSB_PER_DPS = 65.5f;   // +-500 dps
+};
+
+// ------------------------------------------------------- g-force offset fix --
+// Cheap MPU-6050 boards often read 1.1-1.2 g at rest instead of 1.0 (a factory
+// offset in the accelerometer). Measure the resting total g-force once with the
+// cane still and upright (begin), then apply() to every sample: it shrinks or
+// grows the reading so its total g-force is off by that much less. The direction
+// is unchanged. Good enough while the cane is near upright, as it is when walking.
+struct AccelOffsetFix {
+  static constexpr float MAX_OFFSET_G = 0.35f;   // bigger than this: don't trust it
+  float offsetG = 0;
+
+  // restG: average total g-force measured at rest. Returns false (and keeps 0)
+  // if the offset is too big to be a sensor offset (the cane was moving).
+  bool begin(float restG) {
+    float off = restG - 1.0f;
+    if (off > MAX_OFFSET_G || off < -MAX_OFFSET_G) { offsetG = 0; return false; }
+    offsetG = off;
+    return true;
+  }
+
+  void apply(ImuSample& s) const {
+    if (offsetG == 0) return;
+    float m = sqrtf(s.ax * s.ax + s.ay * s.ay + s.az * s.az);
+    if (m < 0.05f) return;
+    float k = (m - offsetG) / m;
+    if (k < 0) k = 0;
+    s.ax *= k; s.ay *= k; s.az *= k;
+  }
 };

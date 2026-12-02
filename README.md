@@ -46,6 +46,7 @@ Critical path: **mount → record → gait analysis**. Outputs can happen in par
 | `cad/print1/` | First full print (11/25): its exact model, measurements and a photo |
 | `cad/print2/` | Second print: its exact model, measurements and what changed for print 3 |
 | `docs/circuit.svg` | Breadboard wiring diagram (regenerate with `python3 tools/gen_circuit.py docs/circuit.svg`) |
+| `docs/next_steps.md` | Checklist of what's left before the demo |
 
 ---
 
@@ -121,7 +122,7 @@ Pulse sensor, TMP36 temperature sensor, APDS-9960, sound impact sensor, ADXL335,
 ### 1.5 Outputs
 The breadboard has no spare rows for these, so each is a small soldered assembly with wires that plug in next to its pin (dashed boxes in `docs/circuit.svg`).
 - [x] **Buzzer driver** soldered and tested: S8050 NPN (flat side facing you: usually E-B-C; confirm with a multimeter's diode test, base = the leg that reads ~0.6 V to both others with the red probe on it). 1 kΩ on the base → wire to **D4**; buzzer − on the collector, buzzer + → **3V3** strip; emitter → **GND** (right). Passive buzzer: `cane_output.h` plays a tone per beep, so cues differ by pitch and timing (soft low ticks = rhythm cue, rising chirps = locator, two-tone siren = alarm). Set `setPitch()` to its loudest frequency.
-- [x] **RGB LED** soldered: 220 Ω on each colour leg → **D5** (red), **D6** (green), **D9** (blue). It's **common anode**: common (longest) leg → **3V3**, via the 3V3 strip in the right half of the free **top row** (jumper from the 3V3 row). A colour lights when its pin goes LOW; the code handles that (`COMMON_ANODE = true`, and the default in `cane_output.h`). Pushed into the top-left hole of the box.
+- [x] **RGB LED** soldered: 220 Ω on each colour leg → **D5** (red), **D6** (green), **D9** (blue). It's **common anode**: common (longest) leg → **3V3**, via the 3V3 strip in the right half of the free **top row** (jumper from the 3V3 row). A colour lights when its pin goes LOW; the code handles that (`COMMON_ANODE = true`, and the default in `cane_output.h`). Pushed into the top-left hole of the box. **Blue barely lights from 3.3 V, so the firmware doesn't use it**: waiting / calibrating are green patterns and the flashes are yellow.
 - [ ] Run `led_test`: red, green, blue, white, amber, off, 1 s each.
 - [x] Pattern library `cane_output.h`: every sound and light from Phase 7, non-blocking, background + one-shot layers. Timing checked in simulation (13 checks).
 - [x] `output_test` sketch: each pattern by key, or `d` for a demo of every situation.
