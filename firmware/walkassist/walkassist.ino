@@ -44,7 +44,7 @@ const uint8_t GRIP_PIN = A0;
 const uint8_t BUZZER_PIN = 4, LED_R = 5, LED_G = 6, LED_B = 9;
 const bool COMMON_ANODE = true;        // our RGB LED
 const bool PASSIVE_BUZZER = true;      // our buzzer
-const uint16_t BUZZER_PITCH = 750;    // set to the loudest pitch (output_test [ ])
+const uint16_t BUZZER_PITCH = 2700;    // set to the loudest pitch (output_test [ ])
 const uint32_t DEMO_CALIBRATE_MS = 30000;  // real use: 300000 (5 min)
 const bool PHONE_PAGE = true;              // false: WiFi off, no phone page
 const char* const PHONE_SSID = "WALKASSIST";

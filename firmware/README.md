@@ -1,7 +1,8 @@
 # WALKASSIST firmware
 
 Board: **Arduino Nano 33 IoT** (Arduino IDE → Boards Manager → "Arduino SAMD Boards").
-No libraries need installing. Shared drivers live in `libraries/WalkAssist/`
+Only one library needs installing: **WiFiNINA** (for the phone page: `arduino-cli lib install WiFiNINA`,
+or Library Manager). Shared drivers live in `libraries/WalkAssist/`
 (`cane_imu.h`, `cane_touch.h`, `cane_output.h`, `cane_brain.h`); `tools/arduino.sh` and the VS Code tasks pass
 that folder to the compiler. In the Arduino IDE, copy or symlink
 `libraries/WalkAssist` into `~/Documents/Arduino/libraries/` instead.
@@ -9,15 +10,20 @@ that folder to the compiler. In the Arduino IDE, copy or symlink
 | Sketch | What it does |
 |---|---|
 | **`walkassist/`** | **Main firmware for the demo**: steps, personal baseline, risk score, fall / dropped-cane detection, LED + buzzer. Includes the optional **phone page** over WiFi (`phone.ino`). See "Running the demo" below. |
+| `imu_logger/` | Reads both IMUs and the grip sensor at 100 Hz and streams CSV over USB. |
+
+**Component tests** are in `tests/`. Upload one the same way, e.g.
+`tools/arduino.sh upload firmware/tests/system_test`, or open its `.ino` and use the VS Code tasks.
+
+| Test (`tests/…`) | What it does |
+|---|---|
 | **`system_test/`** | **Whole-system check with everything wired up**: I2C, both IMUs (corrects a resting g-force offset up to 0.35 g, as walkassist does), FSR idle / squeeze / double tap, LED colours, buzzer, a tip strike and lying flat, then a PASS/FAIL summary and a live mode. Follow the prompts in the Serial Monitor. |
 | `i2c_scan/` | Lists every I2C device. Run this first to check the wiring. |
 | `touch_test/` | Grip sensor (FSR) test: pressure readings, gestures, and the 2-minute hold test. |
-| `led_test/` | Simple RGB LED check: red, green, blue, white, amber, off, 1 s each. |
 | `fsr_test/` | Simple FSR check: raw pressure on A0 with a bar, min / max, and GRIP above 150. |
-| `buzzer_test/` | Simple **active** buzzer check: short beep, pause, 1 s beep, pause; orange LED mirrors D4. |
+| `led_test/` | Simple RGB LED check: red, green, blue, white, amber, off, 1 s each. (Blue barely lights from 3.3 V, so blue looks dark and white looks yellow: expected.) |
 | `passive_buzzer_test/` | **Passive** buzzer check: frequency sweep to find the loudest pitch, a preview of pitched cue sounds, and type a frequency to hold it. |
 | `output_test/` | Every LED colour and buzzer pattern, by key or as a demo of each cane situation. |
-| `imu_logger/` | Reads both IMUs and the grip sensor at 100 Hz and streams CSV over USB. |
 
 ## Running the demo (`walkassist/`)
 
@@ -209,9 +215,9 @@ Long cable down the shaft: start on the breadboard with short jumpers. Once
 that works, swap in the full ~1.2 m wire and run `i2c_scan` again. The sketches
 already use the slow, more reliable 100 kHz I2C clock.
 
-## Steps
+## Recording walks (`imu_logger`)
 
-1. Upload `i2c_scan`, open Serial Monitor at 115200. Expect `0x60`, `0x68`, `0x6A`.
+1. Upload `tests/i2c_scan`, open Serial Monitor at 115200. Expect `0x60`, `0x68`, `0x6A`.
 2. Upload `imu_logger`. Keep the cane still for the first 2 s (gyro bias).
 3. Type `p` + Enter and open **Tools → Serial Plotter** to watch acceleration live.
    With the cane upright and still, the axis pointing along the shaft reads about ±1 g.

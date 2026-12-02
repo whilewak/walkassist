@@ -1,7 +1,5 @@
 # Print 1 — first full clamp box (printed 11/25)
 
-![Print 1 on the cane with the Nano on the mini breadboard and the 9 V battery](print1_photo.jpg)
-
 `clamp_box_print1.scad` is the exact model used for this print (from commit `27240fe`).
 Open it in OpenSCAD to re-export the same STLs. The current model is `../clamp_box.scad`.
 
