@@ -35,11 +35,23 @@
 #include "cane_imu.h"
 #include "cane_touch.h"
 #include "cane_output.h"
+#include "gait_features.h"
+#include "walkassist_model.h"
 
 enum class CaneState : uint8_t {
   WAIT, CALIBRATING, CONFIRM, ACTIVE, PARKED, DROPPED, REGRIP_WAIT, FALL_COUNTDOWN, FALL_ALARM
 };
 enum class RiskLevel : uint8_t { GREEN, AMBER, RED };
+enum class ScoringMode : uint8_t { STAT_ONLY, ML_ONLY, HYBRID };
+
+inline const char* scoringModeName(ScoringMode m) {
+  switch (m) {
+    case ScoringMode::STAT_ONLY: return "STAT";
+    case ScoringMode::ML_ONLY: return "ML";
+    case ScoringMode::HYBRID: return "HYBRID";
+  }
+  return "?";
+}
 
 inline const char* stateName(CaneState s) {
   switch (s) {
@@ -94,7 +106,10 @@ struct BrainConfig {
 class CaneBrain {
  public:
   BrainConfig cfg;
+  ScoringMode scoringMode = ScoringMode::HYBRID;
   void (*log)(const char*) = nullptr;   // event messages (set to a Serial printer)
+
+  GaitExtractorConfig& gaitCfg() { return gaitExt_.cfg; }
 
   void begin(CaneOutput* out, uint32_t now) {
     out_ = out;
@@ -106,7 +121,8 @@ class CaneBrain {
 
   // Back to normal: ACTIVE if there is a baseline, else WAIT.
   void reset(uint32_t now) {
-    score_ = 0; level_ = RiskLevel::GREEN; highSince_ = 0; hasHigh_ = false;
+    score_ = 0; mlScore_ = 0; mlState_ = 0;
+    level_ = RiskLevel::GREEN; highSince_ = 0; hasHigh_ = false;
     fallArmed_ = false;
     enter(hasBaseline_ ? CaneState::ACTIVE : CaneState::WAIT, now);
   }
@@ -115,6 +131,10 @@ class CaneBrain {
               bool gripped, Gesture g) {
     float hMag = hOk ? mag3(h.ax, h.ay, h.az) : 1.0f;
     float hGyro = hOk ? mag3(h.gx, h.gy, h.gz) : 0.0f;
+
+    gaitExt_.cfg.tipStrikeG = cfg.strikeG;
+    gaitExt_.cfg.tipRearmG = cfg.rearmG;
+    gaitExt_.cfg.handleScale = cfg.handleScale;
 
     // grip edges
     if (gripped != gripped_) {
@@ -129,6 +149,27 @@ class CaneBrain {
     else if (hOk) detectStrike(now, hMag, false);
     walking_ = strideCount_ >= 2 && hasStrike_ && (now - lastStrike_) < cfg.maxStrideMs;
 
+    // 1-second 5-feature gait window (shared with ml_data_collector)
+    if (gaitExt_.update(now, h, hOk, t, tOk, lastFeats_)) {
+      if (state_ == CaneState::CALIBRATING && gripped_) {
+        gaitBase_.addCalibrationWindow(lastFeats_);
+      } else if (state_ == CaneState::ACTIVE && gripped_ && lastFeats_[0] >= 10.0f) {
+        gaitBase_.computeZScores(lastFeats_, lastZ_);
+        float rawMl = computeRiskScore(lastZ_);
+        mlScore_ = 0.7f * mlScore_ + 0.3f * rawMl;
+        mlState_ = classifyGaitState(lastZ_);
+        if (mlState_ == 3 && scoringMode != ScoringMode::STAT_ONLY) {
+          stumbles_++;
+          say("ML: stumble/slip detected");
+          out_->playBeep(Beep::NEAR_FALL, now);
+          out_->flashLight(Light::AMBER_FLASH, 800, now);
+        }
+        if (score_ < 25.0f && mlScore_ < 25.0f && mlState_ == 0) {
+          gaitBase_.adapt(lastFeats_);
+        }
+      }
+    }
+
     // tilt, stillness, gravity reference
     if (hOk) updateTilt(h, hMag, hGyro, now);
     if (state_ == CaneState::CALIBRATING && gripped_ && hOk) {
@@ -138,6 +179,8 @@ class CaneBrain {
     // score decays while not walking
     if (!walking_ && now - lastDecay_ >= 1000) {
       score_ *= 0.85f;
+      mlScore_ *= 0.85f;
+      if (mlScore_ < 15.0f) mlState_ = 0;
       lastDecay_ = now;
     }
 
@@ -148,6 +191,21 @@ class CaneBrain {
   CaneState state() const { return state_; }
   RiskLevel level() const { return level_; }
   float score() const { return score_; }
+  float mlScore() const { return mlScore_; }
+  int mlState() const { return mlState_; }
+  float effectiveScore() const {
+    if (scoringMode == ScoringMode::STAT_ONLY) return score_;
+    if (scoringMode == ScoringMode::ML_ONLY) return mlScore_;
+    return (score_ > mlScore_) ? score_ : mlScore_;
+  }
+  bool effectiveFatigue() const {
+    if (scoringMode == ScoringMode::STAT_ONLY) return fatigue_;
+    if (scoringMode == ScoringMode::ML_ONLY) return mlState_ == 2;
+    return fatigue_ || (mlState_ == 2);
+  }
+  float lastFeature(int i) const { return (i >= 0 && i < GAIT_NUM_FEATURES) ? lastFeats_[i] : 0.0f; }
+  float lastZScore(int i) const { return (i >= 0 && i < GAIT_NUM_FEATURES) ? lastZ_[i] : 0.0f; }
+  bool hasMlBaseline() const { return gaitBase_.valid; }
   bool walking() const { return walking_; }
   bool gripped() const { return gripped_; }
   uint32_t steps() const { return steps_; }
@@ -226,6 +284,7 @@ class CaneBrain {
       refValid_ = true;
     }
     hasBaseline_ = true;
+    gaitBase_.finishCalibration();
     say("baseline learned: double tap to accept, triple tap to redo");
   }
 
@@ -250,33 +309,36 @@ class CaneBrain {
 
   // ----------------------------------------------------------- risk levels --
   void updateLevel(uint32_t now) {
-    if (score_ >= cfg.redOn) { if (!hasHigh_) { hasHigh_ = true; highSince_ = now; } }
+    float activeScore = effectiveScore();
+    bool activeFatigue = effectiveFatigue();
+    if (activeScore >= cfg.redOn) { if (!hasHigh_) { hasHigh_ = true; highSince_ = now; } }
     else hasHigh_ = false;
     RiskLevel before = level_;
     switch (level_) {
       case RiskLevel::GREEN:
-        if (score_ >= cfg.amberOn) level_ = RiskLevel::AMBER;
+        if (activeScore >= cfg.amberOn) level_ = RiskLevel::AMBER;
         break;
       case RiskLevel::AMBER:
-        if (score_ < cfg.amberOff) level_ = RiskLevel::GREEN;
+        if (activeScore < cfg.amberOff) level_ = RiskLevel::GREEN;
         else if (hasHigh_ && now - highSince_ >= cfg.redHoldMs) level_ = RiskLevel::RED;
         break;
       case RiskLevel::RED:
-        if (score_ < cfg.redOff) level_ = RiskLevel::AMBER;
+        if (activeScore < cfg.redOff) level_ = RiskLevel::AMBER;
         break;
     }
     if (level_ != before) {
       if (level_ == RiskLevel::GREEN) say("level: green (stable)");
-      if (level_ == RiskLevel::AMBER) say(fatigue_ ? "level: amber (fatigue: rest beeps)" : "level: amber (unsteady: rhythm ticks)");
+      if (level_ == RiskLevel::AMBER) say(activeFatigue ? "level: amber (fatigue: rest beeps)" : "level: amber (unsteady: rhythm ticks)");
       if (level_ == RiskLevel::RED) say("level: red (high risk: stop and rest)");
     }
   }
 
   void applyActiveOutputs(uint32_t now) {
+    bool activeFatigue = effectiveFatigue();
     out_->setLight(level_ == RiskLevel::GREEN ? Light::GREEN
                    : level_ == RiskLevel::AMBER ? Light::AMBER : Light::RED, now);
     if (level_ == RiskLevel::RED) out_->setBeep(Beep::STOP_REST, now);
-    else if (level_ == RiskLevel::AMBER && fatigue_) out_->setBeep(Beep::REST, now);
+    else if (level_ == RiskLevel::AMBER && activeFatigue) out_->setBeep(Beep::REST, now);
     else if (level_ == RiskLevel::AMBER && walking_) out_->setRhythm((uint16_t)baseMean_, now);
     else out_->setBeep(Beep::OFF, now);
   }
@@ -331,7 +393,8 @@ class CaneBrain {
       case CaneState::ACTIVE:
         if (g == GESTURE_DOUBLE_TAP) {
           ack(now);
-          score_ = 0; level_ = RiskLevel::GREEN; hasHigh_ = false;
+          score_ = 0; mlScore_ = 0; mlState_ = 0;
+          level_ = RiskLevel::GREEN; hasHigh_ = false;
           say("I'm OK: score reset");
         } else if (g == GESTURE_TRIPLE_TAP && !walking_) {
           ack(now);
@@ -378,7 +441,9 @@ class CaneBrain {
       case CaneState::CALIBRATING:
         calN_ = 0; calSum_ = 0; calSumSq_ = 0;
         refSum_[0] = refSum_[1] = refSum_[2] = 0; refN_ = 0;
-        score_ = 0; level_ = RiskLevel::GREEN; hasHigh_ = false;
+        score_ = 0; mlScore_ = 0; mlState_ = 0;
+        gaitBase_.beginCalibration();
+        level_ = RiskLevel::GREEN; hasHigh_ = false;
         out_->setLight(Light::BLUE_BLINK, now);
         out_->setBeep(Beep::OFF, now);
         say("calibrating: keep walking normally");
@@ -457,6 +522,14 @@ class CaneBrain {
   bool hasHigh_ = false;
   uint32_t highSince_ = 0, lastDecay_ = 0;
   uint16_t stumbles_ = 0;
+
+  // side-by-side ML engine (5-feature 1 Hz)
+  GaitFeatureExtractor gaitExt_;
+  GaitBaseline gaitBase_;
+  float mlScore_ = 0.0f;
+  int mlState_ = 0;
+  float lastFeats_[GAIT_NUM_FEATURES] = {0};
+  float lastZ_[GAIT_NUM_FEATURES] = {0};
 
   // tilt / stillness
   float tiltDeg_ = 0;

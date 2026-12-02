@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Train on-device ML models, benchmark side-by-side against the statistical
+mean/variance z-score checker, and export firmware/libraries/WalkAssist/walkassist_model.h.
+
+Usage:
+    python3 tools/train_and_export.py --data data/gait_dataset.csv
+"""
+
+import argparse
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import classification_report, confusion_matrix, roc_auc_score
+from sklearn.tree import DecisionTreeClassifier, _tree
+
+FEATURES = ["cadence", "stride_var", "swing_amp", "lateral_sway", "peak_jolt"]
+MIN_STD = np.array([2.0, 5.0, 3.0, 2.0, 0.05])
+CLASS_NAMES = ["Stable", "Unsteady", "Fatigue", "Stumble_Slip"]
+
+
+def compute_per_user_zscores(df):
+    z_frames = []
+    for user, group in df.groupby("user"):
+        normal = group[group["label"] == 0][FEATURES]
+        if len(normal) < 5:
+            raise ValueError(f"User '{user}' needs at least 5 normal walking windows.")
+        mu = normal.mean()
+        sigma = np.maximum(normal.std().fillna(0.0).values, MIN_STD)
+        g_copy = group.copy()
+        g_copy[FEATURES] = ((group[FEATURES].values - mu.values) / sigma).clip(-6.0, 6.0)
+        z_frames.append(g_copy)
+    return pd.concat(z_frames, ignore_index=True)
+
+
+def stat_zscore_risk(Z):
+    """Engine A (new_proposal.pdf / cane_brain.h): deterministic weighted z-score 0-100."""
+    z_cad, z_var, z_swg, z_swy, z_jolt = Z[:, 0], Z[:, 1], Z[:, 2], Z[:, 3], Z[:, 4]
+    raw = (
+        20.0 * np.maximum(0.0, z_var)
+        + 8.0 * np.maximum(0.0, np.abs(z_cad) - 1.0)
+        + 10.0 * np.maximum(0.0, z_swy - 1.0)
+        + 10.0 * np.maximum(0.0, -z_swg - 1.0)
+        + 18.0 * np.maximum(0.0, z_jolt - 1.5)
+    )
+    return np.clip(raw, 0.0, 100.0)
+
+
+def export_tree_to_cpp(tree_model, indent="  "):
+    tree_ = tree_model.tree_
+    lines = []
+
+    def recurse(node, depth):
+        pad = indent * depth
+        if tree_.feature[node] != _tree.TREE_UNDEFINED:
+            feat_idx = tree_.feature[node]
+            thresh = tree_.threshold[node]
+            lines.append(f"{pad}if (z[{feat_idx}] <= {thresh:.4f}f) {{")
+            recurse(tree_.children_left[node], depth + 1)
+            lines.append(f"{pad}}} else {{")
+            recurse(tree_.children_right[node], depth + 1)
+            lines.append(f"{pad}}}")
+        else:
+            pred_class = int(np.argmax(tree_.value[node][0]))
+            lines.append(f"{pad}return {pred_class};  // {CLASS_NAMES[pred_class]}")
+
+    recurse(0, 1)
+    return "\n".join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--data", default="data/gait_dataset.csv")
+    parser.add_argument("--out", default="firmware/libraries/WalkAssist/walkassist_model.h")
+    args = parser.parse_args()
+
+    df = pd.read_csv(args.data)
+    df = df[df["cadence"] > 10.0].reset_index(drop=True)
+    z_df = compute_per_user_zscores(df)
+
+    X = z_df[FEATURES].values
+    y_multi = z_df["label"].values.astype(int)
+    y_bin = (y_multi > 0).astype(int)
+
+    # --- 1. Side-by-Side Leave-One-User-Out Validation ---
+    users = z_df["user"].unique()
+    if len(users) >= 2:
+        print("=== Leave-One-User-Out: Statistical Z-Score vs. On-Device ML ===")
+        for test_user in users:
+            tr = z_df["user"] != test_user
+            te = z_df["user"] == test_user
+
+            stat_scores = stat_zscore_risk(X[te]) / 100.0
+            stat_auc = roc_auc_score(y_bin[te], stat_scores)
+
+            lr_cv = LogisticRegression(class_weight="balanced", C=1.0)
+            lr_cv.fit(X[tr], y_bin[tr])
+            ml_probs = lr_cv.predict_proba(X[te])[:, 1]
+            ml_auc = roc_auc_score(y_bin[te], ml_probs)
+
+            dt_cv = DecisionTreeClassifier(
+                max_depth=3, min_samples_leaf=4, class_weight="balanced", random_state=42
+            )
+            dt_cv.fit(X[tr], y_multi[tr])
+            preds = dt_cv.predict(X[te])
+
+            print(f"\nHeld-out user: {test_user}")
+            print(f"  Engine A (Statistical Z-Score) ROC-AUC: {stat_auc:.3f}")
+            print(f"  Engine B (Logistic Regression) ROC-AUC: {ml_auc:.3f}")
+            print("  Engine B Decision Tree Confusion Matrix (rows=true, cols=pred):")
+            print(confusion_matrix(y_multi[te], preds, labels=[0, 1, 2, 3]))
+            print(classification_report(y_multi[te], preds, target_names=CLASS_NAMES, zero_division=0))
+
+    # --- 2. Train Final Models on Full Dataset ---
+    lr = LogisticRegression(class_weight="balanced", C=1.0)
+    lr.fit(X, y_bin)
+    dt = DecisionTreeClassifier(
+        max_depth=3, min_samples_leaf=4, class_weight="balanced", random_state=42
+    )
+    dt.fit(X, y_multi)
+
+    # --- 3. Export C++ Header ---
+    w_str = ", ".join(f"{w:.5f}f" for w in lr.coef_[0])
+    b_str = f"{lr.intercept_[0]:.5f}f"
+    tree_cpp = export_tree_to_cpp(dt)
+
+    header = f"""// Auto-generated by tools/train_and_export.py — do not edit by hand.
+#pragma once
+#include <math.h>
+
+#define WALKASSIST_MODEL_TRAINED 1
+
+// Feature order: [cadence, stride_var, swing_amp, lateral_sway, peak_jolt] (z-scored)
+static const float LR_INTERCEPT = {b_str};
+static const float LR_WEIGHTS[5] = {{{w_str}}};
+
+// Returns calibrated 0-100 risk score
+inline float computeRiskScore(const float z[5]) {{
+  float logit = LR_INTERCEPT;
+  for (int i = 0; i < 5; i++) {{
+    logit += LR_WEIGHTS[i] * z[i];
+  }}
+  float prob = 1.0f / (1.0f + expf(-logit));
+  return prob * 100.0f;
+}}
+
+// Returns 0=STABLE, 1=UNSTEADY, 2=FATIGUE, 3=STUMBLE_SLIP
+inline int classifyGaitState(const float z[5]) {{
+{tree_cpp}
+}}
+
+inline const char* mlStateName(int s) {{
+  switch (s) {{
+    case 0: return "STABLE";
+    case 1: return "UNSTEADY";
+    case 2: return "FATIGUE";
+    case 3: return "STUMBLE";
+    default: return "?";
+  }}
+}}
+"""
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(header)
+    print(f"\nExported trained model to {out_path}")
+
+
+if __name__ == "__main__":
+    main()

@@ -130,7 +130,10 @@ void printStatus() {
   Serial.print(stateName(brain.state()));
   if (brain.state() == CaneState::ACTIVE) {
     Serial.print(" | "); Serial.print(levelName(brain.level()));
-    Serial.print(" | score "); Serial.print(brain.score(), 0);
+    Serial.print(" | mode "); Serial.print(scoringModeName(brain.scoringMode));
+    Serial.print(" | stat "); Serial.print(brain.score(), 0);
+    Serial.print(" ml "); Serial.print(brain.mlScore(), 0);
+    Serial.print(" ("); Serial.print(mlStateName(brain.mlState())); Serial.print(")");
   }
   if (brain.state() == CaneState::CALIBRATING) {
     Serial.print(" | "); Serial.print(brain.calSteps()); Serial.print(" strides");
@@ -155,12 +158,14 @@ void printSettings() {
   Serial.print(" g, flat > "); Serial.print(brain.cfg.flatDeg, 0);
   Serial.print(" deg, calibration "); Serial.print(brain.cfg.calibrateMs / 1000);
   Serial.print(" s, grip threshold "); Serial.print(TouchSensor::PRESS_THRESHOLD);
+  Serial.print(", scoring mode "); Serial.print(scoringModeName(brain.scoringMode));
+  Serial.print(", ML model "); Serial.print(WALKASSIST_MODEL_TRAINED ? "trained" : "stub");
   Serial.print(", buzzer pitch "); Serial.println(BUZZER_PITCH);
 }
 
 void printHelp() {
-  Serial.println("# commands: v status on/off, r re-calibrate, x reset, +/- strike threshold,");
-  Serial.println("#           ]/[ impact threshold, p settings, ? help");
+  Serial.println("# commands: v status on/off, r re-calibrate, x reset to normal, m scoring mode,");
+  Serial.println("#           +/- strike threshold, ]/[ impact threshold, p settings, ? help");
   printSettings();
 }
 
@@ -172,6 +177,13 @@ void handleSerialCommands() {
       case 'v': verbose = !verbose; break;
       case 'r': brain.recalibrate(now); break;
       case 'x': brain.reset(now); logEvent("reset"); break;
+      case 'm':
+        if (brain.scoringMode == ScoringMode::STAT_ONLY) brain.scoringMode = ScoringMode::ML_ONLY;
+        else if (brain.scoringMode == ScoringMode::ML_ONLY) brain.scoringMode = ScoringMode::HYBRID;
+        else brain.scoringMode = ScoringMode::STAT_ONLY;
+        Serial.print("# scoring mode -> ");
+        Serial.println(scoringModeName(brain.scoringMode));
+        break;
       case '+': brain.cfg.strikeG += 0.1f; printSettings(); break;
       case '-': if (brain.cfg.strikeG > 1.3f) brain.cfg.strikeG -= 0.1f; printSettings(); break;
       case ']': brain.cfg.impactG += 0.25f; printSettings(); break;

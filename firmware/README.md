@@ -2,7 +2,7 @@
 
 Board: **Arduino Nano 33 IoT** (Arduino IDE → Boards Manager → "Arduino SAMD Boards").
 No libraries need installing. Shared drivers live in `libraries/WalkAssist/`
-(`cane_imu.h`, `cane_touch.h`, `cane_output.h`, `cane_brain.h`); `tools/arduino.sh` and the VS Code tasks pass
+(`cane_imu.h`, `cane_touch.h`, `cane_output.h`, `cane_brain.h`, `gait_features.h`, `walkassist_model.h`); `tools/arduino.sh` and the VS Code tasks pass
 that folder to the compiler. In the Arduino IDE, copy or symlink
 `libraries/WalkAssist` into `~/Documents/Arduino/libraries/` instead.
 
@@ -17,6 +17,7 @@ that folder to the compiler. In the Arduino IDE, copy or symlink
 | `passive_buzzer_test/` | **Passive** buzzer check: frequency sweep to find the loudest pitch, a preview of pitched cue sounds, and type a frequency to hold it. |
 | `output_test/` | Every LED colour and buzzer pattern, by key or as a demo of each cane situation. |
 | `imu_logger/` | Reads both IMUs and the grip sensor at 100 Hz and streams CSV over USB. |
+| `ml_data_collector/` | Streams 1 Hz 5-feature gait windows (`gait_features.h`) for ML training (`tools/log_gait_features.py`). |
 
 ## Running the demo (`walkassist/`)
 
@@ -39,7 +40,7 @@ After 4 or 5, stand the cane upright for a second before the next drop/fall
 (it re-arms only once upright). Much slower but steady walking = fatigue:
 amber + slow "rest" beeps. Triple tap (standing) = re-calibrate.
 
-**Tuning live** (Serial Monitor, key + Enter): `+`/`-` strike threshold (steps
+**Tuning live** (Serial Monitor, key + Enter): `m` cycle scoring mode (`STAT`/`ML`/`HYBRID`), `+`/`-` strike threshold (steps
 not counted → lower it; extra steps → raise it), `]`/`[` impact threshold,
 `r` re-calibrate, `x` reset to normal, `v` status line on/off, `p` settings.
 Defaults: strike 1.8 g at the tip, impact 2.5 g at the handle, flat > 60°.
